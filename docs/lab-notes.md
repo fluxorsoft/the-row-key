@@ -75,3 +75,31 @@ each other; they are not what an application next to the instance would see.
   the reversed millisecond of the day, the value `amount|currency|merchant|mcc|channel|country|status`. 16,333
   rows for the same 53,924 payments.
 - Q3 with a reversed-time key: the range runs backwards, from just after the END of the period to its START.
+
+## Chapter 7: under the hood
+
+Only what the service answers is shown; the write path (log, memtable, SSTables, compaction) cannot be observed
+from outside and the chapter must describe it from the documentation, not from this lab.
+
+- Cluster: 1 node, SSD, zone europe-west2-c, `NODE_SCALING_FACTOR_1X`. The default app profile routes to the one
+  cluster with single-row transactions allowed. The free instance reports `edition: ENTERPRISE`, `type: PRODUCTION`.
+- **Tablets.** `sample_row_keys` is the only window the data API gives. Every table here, including the 55 MB
+  sample table, is one tablet: one sample, the end of the table. No split could be watched: the data is far too
+  small and the free instance has one node, so there is nothing to rebalance to.
+- **Pre-splits do show.** A table created with `initial_splits` card#3, card#5, card#7 returns four samples with
+  those keys straight away. The offsets are round estimates (805,306,368 bytes each step, on an empty table),
+  not measured sizes: do not print them as sizes.
+- Table states: replication `READY`, encryption `GOOGLE_DEFAULT_ENCRYPTION`, timestamp granularity `MILLIS`.
+- **The Python admin client 2.52.0 has no stats view** (`Table.View` has NAME_ONLY, SCHEMA_VIEW, REPLICATION_VIEW,
+  ENCRYPTION_VIEW, FULL), and `gcloud bigtable instances tables describe --view` offers the same. Row counts and
+  sizes came from Cloud Monitoring and from counting.
+- Read your own write: 200 writes each read back at once, 200 of 200 saw the new value. A consistency token is a
+  264-character string; `check_consistency` answered `True` about 100 ms later (one cluster: nothing to wait for).
+  The real use is in chapter 19 with two clusters.
+- Cloud Monitoring (`bigtable.googleapis.com/...`, read with google-cloud-monitoring): node CPU over the hour
+  that held the chapter 5 and 6 loads peaked at about 4%; `table/bytes_used` showed 0.0 MB for `payments` minutes
+  after 53,924 rows (about 8.7 MB as the client counts keys, names and values) were loaded, and 55.0 MB for the
+  sample table. The size metric lags the writes (the data is in memory and the log first). Check it again later
+  before quoting a size.
+- `storage_utilization` has two series: `ssd` and `ssd+infrequent_access` (the second belongs to tiered storage,
+  which the labs do not turn on).

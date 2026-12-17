@@ -1,0 +1,50 @@
+
+== 1. instance, cluster, nodes: compute on one side, storage on the other
+displayName: rowkey-lab
+edition: ENTERPRISE
+state: READY
+type: PRODUCTION
+cluster   rowkey-lab-c1
+    zone      europe-west2-c
+    nodes     1   (compute: what serves reads and writes)
+    storage   SSD   (kept apart from the nodes)
+    state     READY
+app profile 'default': routes to rowkey-lab-c1, single-row transactions True
+
+== 2. tablets: the pieces a table is cut into, as far as the API shows them
+payments: 1 sample(s)
+    rows up to (the end of the table)   offset_bytes =   805,306,368
+card_profile: 1 sample(s)
+    rows up to (the end of the table)   offset_bytes =   805,306,368
+weather-data: 1 sample(s)
+    rows up to (the end of the table)   offset_bytes =   805,306,368
+
+== 3. a table created already split in four: the boundaries show up
+created ch07_splits with split points card#3, card#5, card#7
+ch07_splits: 4 sample(s)
+    rows up to card#3                   offset_bytes =   805,306,368
+    rows up to card#5                   offset_bytes = 1,610,612,736
+    rows up to card#7                   offset_bytes = 2,415,919,104
+    rows up to (the end of the table)   offset_bytes = 3,221,225,472
+deleted ch07_splits: True
+
+== 4. what a table says about itself on its cluster
+payments on rowkey-lab-c1: replication READY, encryption GOOGLE_DEFAULT_ENCRYPTION
+timestamp granularity: MILLIS; deletion protection: False; change stream: off
+
+== 5. consistency: read your own write, and a consistency token
+200 writes, each read back straight away: 200 of 200 reads saw the value just written
+a consistency token for 'everything written so far': 01iHyDRKePnSkiHqBfgJjsL6... (264 characters)
+has every cluster caught up to that point? True (asked 83 ms later; one cluster, so nothing to wait for)
+
+== 6. the node's load and the size on disk, from Cloud Monitoring
+node CPU, last hour, one point a minute: lowest 0.7%, highest 4.3%, now 2.1%
+storage used (ssd): 0.0103% of what one node may hold
+storage used (ssd+infrequent_access): 0.0008% of what one node may hold
+table card_profile       0.0 MB on disk (ssd)
+table payments           0.0 MB on disk (ssd)
+table weather-data      55.0 MB on disk (ssd)
+payments as the client sees it: 53,924 rows, about 8.7 MB of keys, column names, timestamps and values
+
+== 7. the hot tablets tool
+Listed 0 items.
