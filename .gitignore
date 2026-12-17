@@ -1,0 +1,18 @@
+# Your settings and anything secret: never commit
+.env
+*.json.key
+*.pem
+*.key
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Terraform state and plugins
+.terraform/
+*.tfstate*
+.terraform.lock.hcl
+
+# Your own lab runs (the recorded ones are labs/chNN/*.out.txt)
+my-*.txt

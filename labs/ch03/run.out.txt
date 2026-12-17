@@ -1,0 +1,57 @@
+
+== 1. the instance and its one cluster
+NAME        DISPLAY_NAME  STATE
+rowkey-lab  rowkey-lab    READY
+INSTANCE       ZONE            NODES  STORAGE  STATE
+rowkey-lab-c1  europe-west2-c  1      SSD      READY
+
+== 2. the tables already there (a free trial instance comes with a sample)
+weather-data
+
+== 3. create a table with one column family, tx, keeping one version of each cell
+Family Name	GC Policy		Value Type
+-----------	---------		----------
+tx		versions() > 1		{}
+
+== 4. write two payments: the row key is card#<card>#<day>
+
+== 5. read one row by its key
+----------------------------------------
+card#1042#2026-12-14
+  tx:amount                                @ 2026/12/17-14:14:31.575000
+    "12.50"
+  tx:merchant                              @ 2026/12/17-14:14:31.575000
+    "m-001"
+
+
+== 6. the same table from Python: write a third payment, read card 1042's rows
+written: card#1042#2026-12-17
+card#1042#2026-12-14 {'amount': '12.50', 'merchant': 'm-001'}
+card#1042#2026-12-17 {'amount': '80.00', 'merchant': 'm-002'}
+
+== 7. every row, in row key order
+----------------------------------------
+card#1042#2026-12-14
+  tx:amount                                @ 2026/12/17-14:14:31.575000
+    "12.50"
+  tx:merchant                              @ 2026/12/17-14:14:31.575000
+    "m-001"
+
+----------------------------------------
+card#1042#2026-12-17
+  tx:amount                                @ 2026/12/17-14:14:46.802000
+    "80.00"
+  tx:merchant                              @ 2026/12/17-14:14:46.802000
+    "m-002"
+
+----------------------------------------
+card#2718#2026-12-17
+  tx:amount                                @ 2026/12/17-14:14:35.659000
+    "3.20"
+  tx:merchant                              @ 2026/12/17-14:14:35.659000
+    "m-001"
+
+
+== 8. count the rows, then delete the table
+3
+weather-data
