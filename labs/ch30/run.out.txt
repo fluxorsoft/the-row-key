@@ -1,0 +1,131 @@
+
+== 0. a Cassandra 4.1 node in a container, standing in for the bank's old cluster
+rowkey-cassandra answers CQL (63 s after the wait began)
+SWITCH -> writes: cassandra, reads: cassandra
+
+== 1. the old system: three months of history in Cassandra
+Cassandra fernhollow.payments: 2,903 payments of 12 cards, 2026-09-18 to 2026-12-09, loaded in 0.4 s
+
+== 2. before the migration: the application writes to Cassandra and reads from it (10 Dec)
+switch {'writes': 'cassandra', 'reads': 'cassandra'}: 38 payments of 2026-12-10 to 2026-12-10 written in 0.1 s (2 ms a payment); failed Bigtable writes: 0
+reads from cassandra: card 1042's latest 5 payments (5 ms, connection included)
+    2026-12-10 16:59     255 pence  m-019
+    2026-12-10 14:18    3152 pence  m-020
+    2026-12-10 14:17    4425 pence  m-022
+    2026-12-09 17:19     824 pence  m-006
+    2026-12-09 12:24    1112 pence  m-024
+
+== 3. translate the model: the same payment as a Cassandra row and as a Bigtable row; create the target table
+one row in Cassandra (partition key card_id, clustering column paid_at DESC):
+    card_id='1042' paid_at=2026-12-10 16:59:22.196 amount_pence=255 currency='GBP' merchant='m-019' mcc='5912' channel='contactless' country='DE' status='approved'
+the same payment in Bigtable (one row key, newest first by reversed time; family tx):
+    row key card#1042#8203078037803
+    tx:amount=255, tx:currency=GBP, tx:merchant=m-019, tx:mcc=5912, tx:channel=contactless, tx:country=DE, tx:status=approved   (cell timestamp = paid_at, 1796921962196000)
+target table mig_payments: created, family tx (keep 1 version)
+
+== 4. dual write: every new payment goes to Cassandra first, then to Bigtable; reads stay on Cassandra (11 to 13 Dec)
+SWITCH -> writes: both, reads: cassandra
+switch {'writes': 'both', 'reads': 'cassandra'}: 125 payments of 2026-12-11 to 2026-12-13 written in 5.2 s (42 ms a payment); failed Bigtable writes: 0
+
+== 5. the bulk copy of everything Cassandra holds, while dual writes go on (the overlap is written twice, harmlessly)
+copied 3,066 rows in 7 batch(es) in 1.3 s (2,413 rows a second)
+
+== 6. validate: counts, totals and checksums per card, and a sample compared field by field
+    card   Cassandra  Bigtable     pence C     pence B  checksum
+    1042         271       271     594,951     594,951  same e04a503cb707
+    2718         236       236     802,142     802,142  same 1fafcb0cd384
+    3141         246       246     689,194     689,194  same 89c76a8f4ba0
+    all 12 cards: Cassandra 3,066 rows, Bigtable 3,066 rows; 12 cards identical, 0 different (the cards not shown are identical)
+    sample of 25 payments, 9 fields each, read back by key: 25 of 25 equal
+    validation took 0.9 s
+
+== 7. a Bigtable write fails during dual write (14 Dec); validation finds it; the card is copied again
+    Bigtable write FAILED for card#2718#8202791145208 (simulated: Bigtable did not answer in time): the payment is in Cassandra, logged for repair
+switch {'writes': 'both', 'reads': 'cassandra'}: 28 payments of 2026-12-14 to 2026-12-14 written in 0.8 s (29 ms a payment); failed Bigtable writes: 1
+    card   Cassandra  Bigtable     pence C     pence B  checksum
+    1042         274       274     598,508     598,508  same ad6c226a2381
+    2718         239       238     817,711     816,076  DIFFERENT 17e2d791ed76 / ae4cece5e3b7
+    3141         249       249     691,667     691,667  same ea6fef4725e0
+    all 12 cards: Cassandra 3,094 rows, Bigtable 3,093 rows; 11 cards identical, 1 different (the cards not shown are identical)
+    sample of 25 payments, 9 fields each, read back by key: 25 of 25 equal
+    validation took 1.2 s
+copied 239 rows of card 2718 in 1 batch(es) in 0.5 s (488 rows a second)
+    card   Cassandra  Bigtable     pence C     pence B  checksum
+    1042         274       274     598,508     598,508  same ad6c226a2381
+    2718         239       239     817,711     817,711  same 17e2d791ed76
+    3141         249       249     691,667     691,667  same ea6fef4725e0
+    all 12 cards: Cassandra 3,094 rows, Bigtable 3,094 rows; 12 cards identical, 0 different (the cards not shown are identical)
+    sample of 25 payments, 9 fields each, read back by key: 25 of 25 equal
+    validation took 0.9 s
+
+== 8. cut over: reads move to Bigtable; writes stay dual, so Cassandra is still complete (15 Dec)
+SWITCH -> writes: both, reads: bigtable
+reads from bigtable: card 1042's latest 5 payments (375 ms, connection included)
+    2026-12-14 12:07     803 pence  m-018
+    2026-12-14 08:26    1187 pence  m-040
+    2026-12-14 07:10    1567 pence  m-015
+    2026-12-13 07:27     913 pence  m-008
+    2026-12-13 00:09    3960 pence  m-012
+switch {'writes': 'both', 'reads': 'bigtable'}: 32 payments of 2026-12-15 to 2026-12-15 written in 0.9 s (28 ms a payment); failed Bigtable writes: 0
+reads from bigtable: card 1042's latest 5 payments (368 ms, connection included)
+    2026-12-15 08:09    2386 pence  m-001
+    2026-12-15 03:10     623 pence  m-031
+    2026-12-14 12:07     803 pence  m-018
+    2026-12-14 08:26    1187 pence  m-040
+    2026-12-14 07:10    1567 pence  m-015
+
+== 9. roll back: something looks wrong, reads go back to Cassandra; nothing written while cut over is missing
+SWITCH -> writes: both, reads: cassandra
+reads from cassandra: card 1042's latest 5 payments (3 ms, connection included)
+    2026-12-15 08:09    2386 pence  m-001
+    2026-12-15 03:10     623 pence  m-031
+    2026-12-14 12:07     803 pence  m-018
+    2026-12-14 08:26    1187 pence  m-040
+    2026-12-14 07:10    1567 pence  m-015
+... the problem is understood; cut over again
+SWITCH -> writes: both, reads: bigtable
+
+== 10. dual writes end: Bigtable only (16 Dec). From here a rollback needs a copy back to Cassandra
+SWITCH -> writes: bigtable, reads: bigtable
+switch {'writes': 'bigtable', 'reads': 'bigtable'}: 35 payments of 2026-12-16 to 2026-12-16 written in 0.9 s (26 ms a payment); failed Bigtable writes: 0
+reads from bigtable: card 1042's latest 5 payments (402 ms, connection included)
+    2026-12-16 21:10     377 pence  m-007
+    2026-12-16 05:55    1111 pence  m-007
+    2026-12-15 08:09    2386 pence  m-001
+    2026-12-15 03:10     623 pence  m-031
+    2026-12-14 12:07     803 pence  m-018
+    card   Cassandra  Bigtable     pence C     pence B  checksum
+    1042         276       278     601,517     603,005  DIFFERENT 569d4eb740b2 / d177260e5284
+    2718         241       245     818,806     828,019  DIFFERENT 4e318350d772 / 6f2409080aed
+    3141         252       255     695,896     703,941  DIFFERENT 0231e86b5e4b / 60f742f89efb
+    1071         272       275     674,103     679,452  DIFFERENT 0b2775e513d3 / e48168b82387
+    1197         273       274     639,536     641,095  DIFFERENT 136d5962816a / c5844f9b979a
+    1219         254       257     609,988     613,180  DIFFERENT cd34088d82c2 / efae950617c7
+    1234         261       266     686,155     707,976  DIFFERENT ae43bd1f0d7e / 55ccd154651f
+    1296         257       260     703,383     714,209  DIFFERENT 8caf5128e200 / 7a0fe972bf31
+    1425         286       292     794,601     807,247  DIFFERENT 9d48967a7b5d / 73c4458d1250
+    1430         259       261     611,182     618,211  DIFFERENT 748a79a0bc85 / f21baa39b9fd
+    1497         250       251     620,998     622,250  DIFFERENT 7259fe397e75 / e5e2f8a4d80c
+    1513         245       247     594,725     599,973  DIFFERENT 89c7d5dba307 / d1fbd39e67e1
+    all 12 cards: Cassandra 3,126 rows, Bigtable 3,161 rows; 0 cards identical, 12 different
+    sample of 25 payments, 9 fields each, read back by key: 25 of 25 equal
+    validation took 0.8 s
+
+== 11. the tools for a real migration (described, not run): checked on Google's pages today
+Dataflow template Cassandra to Bigtable (dataflow/docs/guides/templates/provided/cassandra-to-bigtable):
+    found: "short downtime is acceptable"
+    found: "The target Bigtable table must exist before running the pipeline"
+    found: "Cassandra_To_Cloud_Bigtable"
+    found: "rowKeySeparator"
+    found: "writetimeCassandraColumnSchema"
+Zero downtime with the proxy (bigtable/docs/migrate-from-cassandra):
+    found: "Zero Downtime Migration (ZDM) proxy tool"
+    found: "Cassandra data migrator"
+    found: "Enable dual writes to Cassandra and Bigtable"
+    found: "Validate your migration"
+
+== 12. clean up: the target table, the switch back to its starting value, the container
+mig_payments: deleted
+tables on the instance now: card_profile ch13_gc payments weather-data 
+no rowkey- containers left
+the whole lab took 125 s

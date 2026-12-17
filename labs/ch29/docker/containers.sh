@@ -62,9 +62,10 @@ wait_cql() {
   echo "$host did not answer CQL in 5 minutes" >&2; docker logs --tail 20 "rowkey-${host#rowkey-}" >&2; return 1
 }
 
-# Python in the client container, with the repository mounted at /lab
+# Python in the client container, with the repository mounted at /lab (variables named LAB_... are passed in)
 cql_py() {
   mapfile -t env < <(google_env)
+  for v in $(compgen -e | grep '^LAB_' || true); do env+=(-e "$v=${!v}"); done
   docker run --rm --name "rowkey-client-$$-$RANDOM" --network "$NET" --memory 512m "${env[@]}" \
     -v "$(hostpath "$REPO"):/lab" "$CLIENT_IMAGE" python -W ignore "$@"
 }
