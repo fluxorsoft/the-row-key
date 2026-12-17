@@ -457,3 +457,57 @@ also when a step fails (a trap). The whole lab takes about 2.5 minutes.
   (storage-bound).
 - Not shown: the proxy's behaviour under load, several proxies sharing one instance (schema changes are not
   propagated between proxies, per the documentation), and the Java client (Linux and macOS only).
+
+## Chapter 30: migrating to Bigtable
+
+Run with a Cassandra 4.1 container (the "old cluster") and the client container; the target is the temporary table
+`mig_payments` on the lab instance, deleted at the end (also on failure). `payments` is never touched. The
+recorded run took 125 s in all, 63 s of it waiting for Cassandra to start.
+
+- **Data:** 12 cards (1042, 2718, 3141 and nine more), from `rowkey/data.py`. History in Cassandra before the
+  migration: 2,903 payments (18 Sep to 9 Dec), loaded in 0.3 s in single-partition batches of 50. The application
+  then writes 10 Dec (Cassandra only, 38 payments), 11 to 13 Dec (dual, 125), 14 Dec (dual, 28), 15 Dec (dual,
+  reads cut over, 32) and 16 Dec (Bigtable only, 35). End state: Cassandra 3,126 rows, Bigtable 3,161.
+- **The translation** (printed in step 3): Cassandra `PRIMARY KEY ((card_id), paid_at) WITH CLUSTERING ORDER BY
+  (paid_at DESC)`, columns amount_pence bigint and six text columns -> Bigtable row key
+  `card#1042#8203078037803` (the design's reversed milliseconds), family `tx`: `amount` as 8 bytes, the six text
+  columns as cells. No deviation from docs/design.md.
+- **Every cell gets the payment's own time as its timestamp** (paid_at in microseconds), so the dual write and the
+  bulk copy write identical cells for the same payment: the copy can overlap the dual writes, and a card can be
+  copied again, with no harm and no duplicates. This is the one design decision that made the rest simple.
+- **Dual write:** Cassandra first (still the system of record), then Bigtable; a failed Bigtable write does not
+  fail the payment, it is logged for repair. From the laptop: 20 to 42 ms a payment for both writes together
+  (Cassandra alone: 2 ms; the Bigtable round trip from the laptop is most of it).
+- **Bulk copy:** a full-table read of Cassandra in token order (fetch size 500), written in batches of 500 with
+  `bulk_mutate_rows`: 3,066 rows in 7 batches in 1.2 to 1.3 s (about 2,400 rows a second from a laptop container).
+- **Validation:** per card: row count, total pence and a SHA-256 over the sorted rows (all 9 fields), on both
+  sides; then 25 payments sampled from Cassandra and read back from Bigtable by key, field by field. First run:
+  12 of 12 cards identical, 25 of 25 equal, 0.9 s.
+- **A failed write, found and repaired:** one Bigtable write of card 2718 on 14 Dec was made to fail
+  (`ServiceUnavailable`, simulated). Validation: card 2718 239 rows against 238, 817,711 against 816,076 pence,
+  checksum DIFFERENT; the sample of 25 still said 25 of 25 equal (a sample alone would have missed it: the
+  per-card counts and checksums caught it). Repair = copy that card again (239 rows, 0.5 s); validation then 12 of
+  12 identical.
+- **Cut over and roll back:** the switch is a file (`labs/ch30/switch.json`, `writes` and `reads`) the application
+  reads on every call. Reads moved to Bigtable while writes stayed dual; the latest 5 of card 1042 were the same
+  from both sides; a rollback (reads back to Cassandra) showed the two 15 Dec payments written while cut over:
+  nothing lost, because writes were still dual. After `writes: bigtable` (16 Dec) Cassandra fell behind on every
+  card (12 of 12 DIFFERENT): from that point a rollback needs a copy back. That is the point of no return the
+  chapter should name.
+- Reading the latest 5 from Bigtable took 365 to 387 ms in the container, but that includes creating the client
+  and its channel; Cassandra in the next container answered in 3 to 5 ms. Not a fair latency comparison; the
+  chapter should not quote it as one.
+- **Described, not run (phrases checked on the raw pages in the run):** the Dataflow template "Cassandra to
+  Bigtable" (`gs://dataflow-templates/VERSION/Cassandra_To_Cloud_Bigtable`, a classic template run with `gcloud
+  dataflow jobs run`): for when "short downtime is acceptable" or for periodic copies; "The target Bigtable table
+  must exist before running the pipeline"; it needs network access from the workers to the Cassandra nodes; it
+  builds the row key from the primary key with `rowKeySeparator` (default `#`), writes to one family
+  (`defaultColumnFamily`, default `default`), expands lists, sets and maps into one column per element
+  (`mylist[0]`, `mymap[0].key`), converts varint to BigDecimal and UUID to text, does not support tuples, and can
+  copy Cassandra write times with `writetimeCassandraColumnSchema` (otherwise the cell timestamp is the copy time,
+  or 0 with `setZeroTimestamp`). It does NOT give the reversed-time key of this design: a template copy keeps
+  Cassandra's key shape, so a redesign still needs your own copy job. The zero-downtime path on Google's page:
+  the ZDM proxy (dual writes, asynchronous reads), the Cassandra data migrator (bulk copy and validation), the
+  Bigtable proxy adapter as the target, then cut over.
+- Not shown: a real ZDM proxy run, the Dataflow template run (it needs workers that can reach Cassandra), HBase
+  and DynamoDB migrations (text only in the chapter).
