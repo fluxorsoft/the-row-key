@@ -133,3 +133,44 @@ from outside and the chapter must describe it from the documentation, not from t
   `tests/test_emulator.py` has 5 tests (latest five, prefix isolation, conditional write, a SUM counter, a missing
   family refused): all pass against the emulator in gcloud 560.0.0, and all are skipped when
   `BIGTABLE_EMULATOR_HOST` is not set (`9 passed, 5 skipped`). No SQL and no views are called against it.
+
+## Chapter 9: writing data
+
+All writes go to card 0000 (not one of the 200) and a scratch table; both are removed at the end.
+
+- Single write (`mutate_row`, 7 cells): about 20 ms median from the laptop, the same as an empty round trip.
+- **A batch with one bad row did NOT fail row by row: the whole request was refused.** The outline expects
+  "per-entry failures shown". What the instance does: with one entry naming a missing family, all 5 entries came
+  back failed (`MutationsExceptionGroup: 5 failed entries from 5 attempted.`), each with its own row key in
+  `Requested column family not found.`, and none of the good rows was written. The same for a 5,000-byte row key
+  (`Error in field 'Entry list' : Error in element #2 : Row keys must be no greater than 4096 bytes in length`),
+  for a SetCell on an aggregate family (`Column family type mismatch`) and for a timestamp that is not a whole
+  millisecond. No way was found to make ONE entry fail on a healthy one-node instance: per-entry failures come
+  from the serving side (a tablet that is moving, a deadline), not from a mistake in the request. The chapter
+  should say: the error type lists entries because rows are applied one by one, but validate before you send,
+  because a schema mistake costs the whole request.
+- Conditional write (`check_and_mutate_row`): first caller `True`, second `False`; about 22 ms. The row then showed
+  `profile:status` twice (blocked, active) although the family keeps 1 version: lazy garbage collection again.
+  A condition on a value must take the newest version first (`CellsColumnLimitFilter(1)`, then the value filter),
+  or the old version still matches.
+- `row_filters.ExactValueFilter` does not exist in 2.52.0; the filter is `LiteralValueFilter`.
+- Read-modify-write: `IncrementRule` on an ordinary family creates the cell (8 big-endian bytes) and
+  `AppendValueRule` appends; the call returns the new cells.
+- **Counters (Q4).** `AddToCell("vel", b"pay#<bucket>", 1, timestamp_micros=<bucket start>)`. The cell timestamp is
+  the bucket's own start so that the family's 1-day age rule removes old buckets (a timestamp of 0 would make
+  every counter eligible for removal at once). Q4 is one point read of two columns (this bucket and the one
+  before it), so "the last 10 minutes" is in truth "the last 10 to 20 minutes": say so, or use 1-minute buckets.
+  AddToCell and the Q4 read: about 19 ms median each.
+- 400 increments from 8 threads: AddToCell gave exactly 400; read, add in the application, write back gave 75
+  in the recorded run (the figure changes every run, it is never 400).
+- SetCell on the aggregate family is refused: `InvalidArgument: ... : Column family type mismatch`.
+- The counter and the payment are in two tables: they cannot be written in one atomic step.
+- Timestamps: the newest version is the one with the newest TIMESTAMP, not the last one written. `SetCell` with a
+  timestamp or with none (the client library stamps its own clock) is idempotent and so retried; with `-1` (the
+  server stamps it) `is_idempotent()` is False and the client will not retry it. A timestamp that is not a whole
+  millisecond is refused: `Timestamp granularity mismatch. Expected a multiple of 1000 (millisecond granularity)`.
+- Deletes: `DeleteRangeFromColumn` (with or without a time range; the end is exclusive), `DeleteAllFromFamily`,
+  `DeleteAllFromRow`. A row with no cells is gone. `drop_row_range` (admin API) removed a card's 278 rows in
+  about 0.6 s; reading 245 keys and deleting them through the data API took under 0.1 s at this size. The admin
+  call is the one for millions of rows; the spike showed it needs only a data role.
+- What a delete costs inside (a marker written, space returned at compaction) cannot be seen from outside.
