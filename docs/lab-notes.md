@@ -160,8 +160,8 @@ All writes go to card 0000 (not one of the 200) and a scratch table; both are re
   the bucket's own start so that the family's 1-day age rule removes old buckets (a timestamp of 0 would make
   every counter eligible for removal at once). Q4 is one point read of two columns (this bucket and the one
   before it), so "the last 10 minutes" is in truth "the last 10 to 20 minutes": say so, or use 1-minute buckets.
-  AddToCell and the Q4 read: about 19 ms median each.
-- 400 increments from 8 threads: AddToCell gave exactly 400; read, add in the application, write back gave 75
+  AddToCell and the Q4 read: about 21 ms median each.
+- 400 increments from 8 threads: AddToCell gave exactly 400; read, add in the application, write back gave 68
   in the recorded run (the figure changes every run, it is never 400).
 - SetCell on the aggregate family is refused: `InvalidArgument: ... : Column family type mismatch`.
 - The counter and the payment are in two tables: they cannot be written in one atomic step.
@@ -174,3 +174,35 @@ All writes go to card 0000 (not one of the 200) and a scratch table; both are re
   about 0.6 s; reading 245 keys and deleting them through the data API took under 0.1 s at this size. The admin
   call is the one for millions of rows; the spike showed it needs only a data role.
 - What a delete costs inside (a marker written, space returned at compaction) cannot be seen from outside.
+
+## Chapter 10: reading data
+
+- Point read of one payment and `row_exists`: about 20 ms (the round trip). A missing key returns `None`.
+- 20 profiles in one request (`ReadRowsQuery(row_keys=[...])`): about 22 ms. The same 20 as 20 requests: about
+  440 to 490 ms. Rows come back in key order, not in the order asked.
+- Prefix scan of one card (278 rows, 1,946 cells): about 31 ms. One week of that card (19 rows): about 20 ms.
+  Latest 10: about 20 ms.
+- With the reversed-time key a date range runs backwards: start key = just after the END of the period.
+- **Reverse scans are not in the Python client 2.52.0.** `ReadRowsQuery` has no `reversed` option. The request
+  field exists in the generated client (`ReadRowsRequest(reversed=True)`), but the service refuses it:
+  `MethodNotImplemented: Client doesn't support reverse scans yet`. Three routes that worked:
+  - `cbt read payments prefix=card#1042# reversed=true count=2` (cbt 1.25.1);
+  - SQL: `ORDER BY _key DESC LIMIT 5` (about 50 to 54 ms: slower than a scan, a query is prepared and run);
+  - sending the feature flag by hand (`bigtable-features` metadata, `FeatureFlags(reverse_scans=True)`) with the
+    generated client: about 21 to 24 ms against 34 ms for reading the whole card and keeping the last 5. This is
+    a workaround, not a supported call: show it in a box at most, and re-test on a newer client before printing.
+- **cbt prints cell timestamps in the machine's local time**, daylight saving included: the same cell is 03:38 UTC
+  from Python and `04:38` from cbt on a September date on this laptop. Say so where cbt output is shown.
+- Filters on one card (278 rows, 1,946 cells, 10,583 value bytes): two columns by regex 556 cells; keys only 278
+  cells and 0 bytes; `status = declined` 16 rows but ONLY the matching cell of each (16 cells); the whole row
+  needs `ConditionalRowFilter(status, true_filter=PassAllFilter(True))` (16 rows, 112 cells); amounts of 100.00 or
+  more by `ValueRangeFilter` on the big-endian bytes: 6 rows.
+- Price of a filter, one card: no filter about 32 ms; filter in the application the same; filter on the server
+  about 22 ms (less to send).
+- Whole table (53,924 rows): no filter about 1.5 to 1.6 s; `status = declined` (2,121 rows back) about 0.24 s;
+  keys only about 0.43 s. The filter saves the sending and the client's work, not the reading: every row is still
+  read on the server. At 54 thousand rows that hides well; at 54 million it is minutes. This is the chapter's
+  point about filters and it needs saying in words, because the small table flatters the filter.
+- Paging rows: `limit=100`, next page from the last key with `start_is_inclusive=False` (3 pages: 100, 100, 78).
+  Paging cells in one wide row (278 columns): `ColumnRangeFilter(start_qualifier=last, inclusive_start=False)`
+  chained with `CellsRowLimitFilter(100)`.

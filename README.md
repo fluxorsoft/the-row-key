@@ -39,3 +39,4 @@ From the repository root, for example: `bash labs/ch03/run.sh 2>&1 | tee my-ch03
 | 7 | `labs/ch07` | What Bigtable shows of itself: nodes and storage, tablet boundaries, consistency, load and size |
 | 8 | `labs/ch08` | The data client and the admin client; timeouts, retries and failures; an app profile; batching; tests against the emulator |
 | 9 | `labs/ch09` | Single writes, batches, conditional writes, read-modify-write, counters (Q4), timestamps, deletes |
+| 10 | `labs/ch10` | Point reads, prefix and range scans, reverse scans, filters and what they cost, paging |

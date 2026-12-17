@@ -1,0 +1,82 @@
+
+== 1. point reads: one key, a missing key, twenty keys
+read_row(card#1042#8202544563173): 7 cells, amount 377 pence at m-007
+read_row of a key that is not there: None
+row_exists: True and False
+20 keys in ONE request: 20 rows back, in key order
+point read, one payment (7 cells)              median    19.9 ms   p95    27.4 ms   (50 runs)
+row_exists                                     median    20.0 ms   p95    24.6 ms   (50 runs)
+20 profiles, one request                       median    22.1 ms   p95    29.4 ms   (50 runs)
+20 profiles, 20 requests                       median   414.1 ms   p95   455.4 ms   (50 runs)
+
+== 2. scans: a prefix, a range of time, a range of cards
+prefix scan card#1042#: 278 rows, newest 2026-12-16 21:10, oldest 2026-09-18 03:38
+range scan, card 1042, 1 to 7 December: 19 rows, from 2026-12-07 23:22 back to 2026-12-01 00:08
+    start key card#1042#8203312000000  (just after the END of the week: time runs backwards in this key)
+    end key   card#1042#8203916800000
+range scan card#1042# to card#1100#: 553 rows of 2 cards (1042, 1071)
+two ranges in one request (cards 1042 and 3141), limit 400: 400 rows
+prefix scan, one card (about 270 rows)         median    30.7 ms   p95    44.7 ms   (50 runs)
+range scan, one card, one week                 median    20.2 ms   p95    26.4 ms   (50 runs)
+latest 10 (prefix, limit 10)                   median    19.6 ms   p95    26.3 ms   (50 runs)
+
+== 3. reverse scans: the card's FIRST five payments (one refusal is expected)
+without a reverse scan: read all 278 rows, keep the last 5. Oldest: 2026-09-18 03:38
+ReadRowsQuery has no 'reversed' option in this client version: []
+the request field exists, but the service refuses this client: MethodNotImplemented: Client doesn't support reverse scans yet
+with the feature flag sent by hand (a workaround, not a supported call):
+    card#1042#8210297276079   2026-09-18 03:38
+    card#1042#8210277616750   2026-09-18 09:06
+    card#1042#8210273298327   2026-09-18 10:18
+    card#1042#8210266995659   2026-09-18 12:03
+    card#1042#8210220401372   2026-09-19 00:59
+the supported way from Python today is SQL (chapter 11): ORDER BY _key DESC LIMIT 5 -> oldest 2026-09-18 03:38
+read the whole card, keep the last 5           median    35.2 ms   p95    59.8 ms   (50 runs)
+reverse scan, limit 5 (feature flag)           median    21.2 ms   p95    31.8 ms   (50 runs)
+SQL ORDER BY _key DESC LIMIT 5                 median    52.1 ms   p95    67.9 ms   (50 runs)
+----------------------------------------
+card#1042#8210297276079
+  tx:amount                                @ 2026/09/18-04:38:43.920000
+    "\x00\x00\x00\x00\x00\x00\av"
+
+----------------------------------------
+card#1042#8210277616750
+  tx:amount                                @ 2026/09/18-10:06:23.249000
+    "\x00\x00\x00\x00\x00\x00\x03:"
+
+
+== 4. filters: what each one returns, and what it costs
+one card (278 rows); each filter runs on the server, the table shows what comes back
+    filter                                    rows  cells  value bytes
+    no filter                                  278   1946       10,583
+    family tx                                  278   1946       10,583
+    columns amount and merchant (regex)        278    556        3,614
+    newest cell of each column                 278   1946       10,583
+    keys only (first cell, value stripped)     278    278            0
+    status = declined                           16     16          128
+    status = declined, whole row                16    112          592
+    amount of 100.00 or more (value range)       6      6           48
+'status = declined' returns only the cell that matched: [('status', 'declined')]
+the value range compares bytes, which works because amounts are big-endian integers: first match 13241 pence
+the price of a filter. One card:
+  no filter (278 rows back)                    median    32.1 ms   p95    68.3 ms   (50 runs)
+  filter in the application                    median    32.5 ms   p95    49.3 ms   (50 runs)
+  status = declined on the server              median    22.8 ms   p95    33.3 ms   (50 runs)
+the whole table: a filter saves the sending, not the reading. Bigtable still reads all 53,924 rows to find the few
+  every row, no filter (53,924 back)           median  1613.9 ms   p95  1985.8 ms   (5 runs)
+  status = declined (2,121 back)               median   236.2 ms   p95   236.7 ms   (5 runs)
+  keys only (53,924 back)                      median   429.7 ms   p95   454.9 ms   (5 runs)
+
+== 5. paging through one card's payments
+card 1042's payments, 100 rows a page: the next page starts just after the last key of this one
+    page 1: 100 rows, 2026-12-16 21:10 back to 2026-11-11 20:06; resume after card#1042#8205572408400
+    page 2: 100 rows, 2026-11-11 20:03 back to 2026-10-11 12:10; resume after card#1042#8208279380481
+    page 3:  78 rows, 2026-10-11 07:47 back to 2026-09-18 03:38; resume after card#1042#8210297276079
+or let the client stream them (read_rows_stream): rows arrive as you loop, first three ['card#1042#8202544563173', 'card#1042#8202599479050', 'card#1042#8202677852243']
+
+== 6. paging through one wide row
+one row, 278 columns (one for each payment of card 1042)
+    page 1: 100 cells, columns 8202544563173 to 8205572408400
+    page 2: 100 cells, columns 8205572610262 to 8208279380481
+    page 3:  78 cells, columns 8208295128921 to 8210297276079
+deleted ch10_wide_row: True
