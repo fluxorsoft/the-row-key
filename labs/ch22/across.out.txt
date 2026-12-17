@@ -1,0 +1,29 @@
+
+== 1. copies of a backup: another region, another instance
+a standard backup of payments, made in London (kept 3 days), then copied to Belgium (another region, kept 2 days)
+  create backup payments-bk in the London cluster: 1 s
+    state READY, 0 bytes, type STANDARD
+  copy it to the Belgium cluster: 74 s
+    copy: rowkey-repl-bel/backups/payments-bk-bel, source rowkey-repl/clusters/rowkey-repl-lon/backups/payments-bk
+a backup made on the free trial instance, copied to this paid instance
+  create backup card_profile-bk on rowkey-lab: 1 s
+  copy it to the Belgium cluster of the paid instance: 4 s
+    copy: rowkey-repl-bel/backups/card_profile-from-lab, 31,902 bytes
+  delete the backup on rowkey-lab again: 0 s
+
+== 2. a mistake that replication copies, and the recovery drill from the backup copy
+card 1042 before: 278 payments read in London, 278 in Belgium
+the mistake: every payment of card 1042 deleted by prefix (drop_row_range), 0.5 s
+after replication caught up: 0 in London, 0 in Belgium. The second region copied the delete: replication is not a backup
+the recovery drill: restore the Belgium copy of the backup to a new table, copy the card's rows back
+  restore payments-bk-bel to table payments_restored: 145 s
+    payments_restored: 5,413 rows; card 1042: 278
+  copy card 1042's 278 rows back into payments: 0.2 s
+card 1042 after the drill: 278 in London, 11 in Belgium; the whole drill took 146 s
+the copy that came from the trial instance, restored here: card_profile_from_lab with 201 rows
+
+== 3. the backups that exist now
+  backup rowkey-repl-lon/backups/payments-bk: READY, 0 bytes, expires 2026-12-20 18:47 UTC
+  backup rowkey-repl-bel/backups/card_profile-from-lab: READY, 31,902 bytes, expires 2026-12-19 18:48 UTC
+  backup rowkey-repl-bel/backups/payments-bk-bel: READY, 0 bytes, expires 2026-12-19 18:47 UTC
+  backups left on rowkey-lab: 0

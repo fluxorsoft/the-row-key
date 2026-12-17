@@ -366,7 +366,7 @@ each node for at least one hour, so a session is planned to fit in one hour.
   reported 70% straight after. Nothing is replaced.
 - `terraform destroy` with `deletion_protection = true` (the provider's own guard, default true) is refused before
   any call: `Error: cannot destroy instance without setting deletion_protection=false and running
-  \`terraform apply\``. The apply that turned it off also printed `1 added` (the app profile was created again);
+  terraform apply`. The apply that turned it off also printed `1 added` (the app profile was created again);
   the cause was not looked into.
 - gcloud 560.0.0 has no edition flag on `bigtable instances create` (also not in beta or alpha); the Python admin
   client and Terraform have it. `gcloud bigtable instances describe` does print `edition:`. `gcloud bigtable
@@ -511,3 +511,83 @@ recorded run took 125 s in all, 63 s of it waiting for Cassandra to start.
   Bigtable proxy adapter as the target, then cut over.
 - Not shown: a real ZDM proxy run, the Dataflow template run (it needs workers that can reach Cassandra), HBase
   and DynamoDB migrations (text only in the chapter).
+
+## Chapter 19: replication and app profiles
+
+Paid instance `rowkey-repl`: clusters `rowkey-repl-lon` (europe-west2-b) and `rowkey-repl-bel` (europe-west1-b),
+one node each, created from Python in 11 s. 20 cards (5,413 payments) and their profiles. The recorded run is the
+second session of the day; the first stopped on two client mistakes (below) and its numbers agree.
+
+- **The default app profile of a two-cluster instance made through the API is multi-cluster** ("any of all
+  clusters"). Every standard profile reports priority `PRIORITY_HIGH` unless told otherwise.
+- `create_app_profile` and `delete_app_profile` in the generated client take `ignore_warnings` only inside a
+  request dict (`TypeError: ... got an unexpected keyword argument 'ignore_warnings'`); `list_tables` with the FULL
+  view is refused: `MethodNotImplemented: 501 Operation is not implemented, or supported, or enabled.` (ask for
+  each table with `get_table`). The restore call is on `BigtableTableAdminClient`, not on the Base client.
+- **Replication lag, measured by polling:** written in London, read in Belgium at once: the OLD value on the first
+  read 19 of 20 times; the new value seen after a median of 1.9 s (p95 2.4 s), and the same the other way (1.8 s,
+  p95 2.3 s). Cloud Monitoring's `replication/latency` agreed: p50 1.7 s and 2.1 s, p99 2.9 s.
+- **Consistency tokens are slow and conservative:** the whole 5,413-row load: 106.5 s in the recorded run (385 s
+  in the first run, on a brand-new table, while the rows were already readable in Belgium after a few seconds).
+  One write, then a token: median 118 s, max 139 s (5 tries). In the first run a token took 96 s with nothing else
+  happening. A token answers "has every cluster caught up to this point", not "how far behind is it"; use it for a
+  read-after-write that must hold, not as a lag meter.
+- **Conflicts:** London wrote `blocked` with timestamp T+1 ms first, Belgium wrote `active` with timestamp T after
+  it: both clusters ended with `blocked`. The newest TIMESTAMP wins, not the last arrival. With the SAME timestamp
+  written in both regions, both clusters ended with Belgium's value (one run; which side wins is not documented as
+  a rule: do not print it as one).
+- Single-row transactions on the multi-cluster profile `any`: `check_and_mutate_row` and `read_modify_write_row`
+  both `FailedPrecondition: Single-row transactions are not allowed by this app profile`. **AddToCell (an aggregate
+  family) is allowed on the multi-cluster profile**: aggregates merge, so they need no transaction.
+- **Batch isolation, honest result: at this size, almost nothing to see.** The first version ran the scans as
+  threads in the same Python process and measured the laptop (serving reads 19 ms -> 279 ms whichever cluster the
+  scans used): a lesson in itself, the load generator must not share the process. Fixed with 8 scanner processes and
+  a filter that matches nothing (the cluster reads every row, nothing comes back): serving reads in London median
+  20.2 ms alone, 22.2 ms with the scans on the same cluster, 20.7 ms with the scans on Belgium through the `batch`
+  profile (priority LOW). Cluster CPU stayed at 1 to 2%: 5,413 rows is no load. The chapter should present the
+  profiles as the mechanism and say the measurement needs a real data size.
+- **Data Boost from Python 2.52.0 is refused:** creating the profile needs a routing policy as well (`InvalidArgument:
+  App profiles must specify a routing policy`; single-cluster routing plus `data_boost_isolation_read_only`
+  works). Reads: `MethodNotImplemented: Client does not support Data Boost yet. Please update your client.`; a
+  write: `Databoost can only be used for reads.` The generated client with feature flags sent by hand
+  (`bigtable-features` metadata) was accepted but returned 0 cells for a table loaded about 25 minutes earlier, and
+  `check_consistency` in Data Boost mode (`data_boost_read_local_writes`) was still false after 10 minutes in both
+  runs: consistent with "data newer than about 35 minutes is not guaranteed". Not shown: a Data Boost read that
+  returns rows. Needs an older table and ideally the Java or Go client.
+- **Fail over, what was simulated:** a client on `any` wrote and read one row every 50 ms from London; the London
+  cluster was then DELETED. Deleting it was refused twice first, with exact errors: `Cannot safely delete cluster
+  ... until all user backups have been deleted.`, then `This cluster cannot be deleted, as the following
+  application profiles still route their traffic to it: lon-only`. Once deleted: **no failed request at all**
+  (228 before, 484 after, all ok), the longest gap between successes 1.13 s (0.49 s in the first run), median
+  48 ms before and 73 ms after (now served from Belgium). Not simulated: a zone outage, a network partition, or a
+  cluster that is slow but answers; a deleted cluster is a clean, announced loss, so this is the best case.
+- `server/multi_cluster_failovers_count` showed 0 for every profile (the delete is not counted as a failover).
+
+## Chapter 22: backup, restore and recovery
+
+On rowkey-lab (`run.out.txt`), and in the chapter 19 session for what needs a second region (`across.out.txt`).
+
+- card_profile (200 rows, 27,319 bytes): a standard backup in 1.3 s, a hot backup in 0.9 s (the free trial
+  instance accepts both). Restores to a new table: standard 1.9 s (2.7 s and 17.6 s in earlier runs), **hot 41 to
+  43 s, three times out of three**: at this size the hot backup restored SLOWER. Rows and every cell version the
+  same as the source each time. `restore_info` (FULL view only) names the backup and the source table.
+- **Undelete:** a table with 5 rows, two families and an authorized view, deleted, then `undelete_table` (32 to 37 s):
+  rows, cells and families came back; **the authorized view did not**; and **the table came back with deletion
+  protection ON** although it had been off. The next delete was refused: `Unable to delete table ... because the
+  deletion protection field is set to true.` The lab turns it off before deleting.
+- Automated backup policy: switched on (3 days, daily) and off again in about 1 s each, on the trial instance.
+  Whether a backup was then taken was not watched.
+- **Recovery drill** (on a stand-in for production restored from the backup, so the real card_profile was not
+  touched): 20 profiles deleted; restore the backup to a new table 1.6 s, copy the 20 rows back 0.1 s, all 200 rows
+  and 1,400 cells back, 2 s from the incident. The time to notice is not in that figure, and at 200 rows the
+  restore is trivial: say so.
+- Across regions (paid instance): the first attempt to copy a backup was refused: `Unable to copy ... too close to
+  source backup expiration.` (source and copy both expired in one day). With the source kept 3 days and the copy
+  2 days: London to Belgium 74 s. A backup made on the free trial instance COULD be copied to the paid instance
+  (4 s) and restored there (201 rows). The backup of `payments` reported 0 bytes in the recorded run (788,400 in
+  the first run, taken minutes later after the load): the size is filled in later.
+- **Replication is not a backup, shown:** `drop_row_range` of card 1042 (278 payments) in 0.5 s; after replication
+  caught up, 0 rows in London AND in Belgium. Restored from the Belgium copy of the backup (145 s for 5,413 rows),
+  the card's 278 rows copied back in 0.2 s; read straight after: 278 in London, 11 in Belgium (replication of the
+  repair was still under way). The drill took 146 s.
+

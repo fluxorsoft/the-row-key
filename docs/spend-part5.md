@@ -15,3 +15,6 @@ GB-month; replication between regions in Europe about 0.12 a GB; Data Boost 0.84
 | Resource | Size | Created (UTC) | Deleted (UTC) | Estimate (USD) |
 |---|---|---|---|---|
 | ch18 instance `rowkey-tf` (Terraform), cluster rowkey-tf-c1 europe-west2-b | 1 node SSD, Enterprise, autoscaling 1 to 2 (stayed at 1) | 2026-12-17 17:28 | 2026-12-17 17:29 | 0.78 (1 node-hour minimum) |
+| ch19 instance `rowkey-repl`, first run (stopped by two client errors, then teardown failed; deleted by hand) | 2 clusters x 1 node SSD (europe-west2-b, europe-west1-b) | 2026-12-17 17:35 | 2026-12-17 18:16 | 1.56 (2 node-hours) |
+| ch21 trial of the load generator: VM `rowkey-loadgen`, network, bucket, service account (against the free instance) | e2-standard-4 Spot, no public IP | 2026-12-17 18:19 | 2026-12-17 18:39 | 0.02 |
+| ch19 instance `rowkey-repl`, recorded run (with the ch22 backup copies and restores) | 2 clusters x 1 node SSD; backups under 1 MB | 2026-12-17 18:17 | 2026-12-17 18:54 | 1.56 (2 node-hours) |

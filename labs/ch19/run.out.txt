@@ -1,0 +1,77 @@
+
+== 1. an instance with two clusters, London and Belgium; the tables; four app profiles
+started 2026-12-17 18:17 UTC
+instance rowkey-repl with clusters in London and Belgium, one node each: 11 s
+tables payments and card_profile; app profiles lon-only, bel-only, any, batch
+instance rowkey-repl: edition ENTERPRISE, type PRODUCTION, state READY
+  labels: book=the-row-key
+  cluster rowkey-repl-bel: zone europe-west1-b, SSD, 1 node(s), NODE_SCALING_FACTOR_UNSPECIFIED, state READY
+    autoscaling: off (manual node count)
+  cluster rowkey-repl-lon: zone europe-west2-b, SSD, 1 node(s), NODE_SCALING_FACTOR_UNSPECIFIED, state READY
+    autoscaling: off (manual node count)
+  app profile any: multi-cluster, any of all clusters, priority PRIORITY_HIGH
+  app profile batch: single cluster rowkey-repl-bel, single-row transactions not allowed, priority PRIORITY_LOW
+  app profile bel-only: single cluster rowkey-repl-bel, single-row transactions not allowed, priority PRIORITY_HIGH
+  app profile default: multi-cluster, any of all clusters, priority PRIORITY_HIGH
+  app profile lon-only: single cluster rowkey-repl-lon, single-row transactions allowed, priority PRIORITY_HIGH
+
+== 2. load 20 cards through London; a consistency token says when Belgium has it all
+loaded through London: 5,413 payments of 20 cards and their profiles in 2.2 s
+consistency token: every cluster had caught up 106.5 s after the token was asked for
+rows read in Belgium afterwards: 5,413
+
+== 3. eventual consistency: write in one region, read in the other at once (single-cluster profiles)
+written via lon-only, read via bel-only: old value on the first read 19 of 20 times; new value seen after median 1,936 ms, p95 2,382 ms, max 2,382 ms (20 writes)
+written via bel-only, read via lon-only: old value on the first read 19 of 20 times; new value seen after median 1,833 ms, p95 2,326 ms, max 2,326 ms (20 writes)
+(each read is a round trip from this laptop of about 20 to 30 ms, so a figure is the lag plus up to one read)
+one write, then a consistency token until both clusters have it: median 118,482 ms, p95 138,707 ms, max 138,707 ms (5 tries)
+
+== 4. the same cell written in both regions: which value wins?
+London wrote 'blocked' (timestamp T+1 ms) FIRST; Belgium wrote 'active' (timestamp T) a moment AFTER
+  after both clusters caught up, read via lon-only: blocked
+  after both clusters caught up, read via bel-only: blocked
+  the SAME timestamp written through both clusters, after catching up: London same-ts-bel, Belgium same-ts-bel
+
+== 5. single-row transactions: allowed on a single-cluster profile, refused on multi-cluster (errors expected)
+  check_and_mutate_row (block the card if active)    via lon-only: allowed
+  check_and_mutate_row (block the card if active)    via any     : FailedPrecondition: Single-row transactions are not allowed by this app profile
+  read_modify_write_row (increment a counter)        via lon-only: allowed
+  read_modify_write_row (increment a counter)        via any     : FailedPrecondition: Single-row transactions are not allowed by this app profile
+  AddToCell on the aggregate family vel              via lon-only: allowed
+  AddToCell on the aggregate family vel              via any     : allowed
+
+== 6. keep batch traffic away from serving: a scan on the same cluster, then on the other cluster
+  serving reads in London, nothing else running           : median  20.2 ms, p95  34.4 ms (863 reads)
+  serving reads in London, 8 scans on the SAME cluster (lon-only): median  22.2 ms, p95  39.8 ms (817 reads)
+  serving reads in London, 8 scans in Belgium (batch, low priority): median  20.7 ms, p95  32.2 ms (913 reads)
+  (cluster CPU by app profile for these minutes: chapter 20, metric cpu_load_by_app_profile_by_method_by_table)
+
+== 7. Data Boost: reads that do not use the nodes
+created app profile boost (single-cluster routing to Belgium, Data Boost, read only, the host project pays)
+  via boost, scan one card: MethodNotImplemented: Client does not support Data Boost yet. Please update your client. For more information on Data Boos
+  via boost, scan the whole table: MethodNotImplemented: Client does not support Data Boost yet. Please update your client. For more information on Data Boos
+  via boost, write a row: MethodNotImplemented: Databoost can only be used for reads.
+  via boost, the generated client with feature flags sent by hand: 0 cells in 1,705 ms
+  consistency token in Data Boost mode: TimeoutError: not consistent after 10 minutes
+
+== 8. (chapter 22) backups copied to another region and instance; a deletion replicated; the drill
+done: see labs/ch22/across.out.txt
+
+== 9. fail over: delete the London cluster while a client on profile 'any' writes and reads
+the client loop has run 20 s on profile 'any'; now delete the London cluster
+  delete_cluster refused: FailedPrecondition: Cannot safely delete cluster projects/your-project-id/instances/rowkey-repl/clusters/rowkey-repl-lon until all user backups have been deleted.
+  so: delete the backups kept in London, then try again
+  delete_cluster refused: FailedPrecondition: This cluster cannot be deleted, as the following application profiles still route their traffic to it: lon-only
+  so: delete the single-cluster profile lon-only, then try again
+  London cluster deleted: the call went out at 26.2 s and returned at 26.4 s
+before the cut: 228 tries, 228 ok, median 48 ms, p95 68 ms
+after the cut : 484 tries, 484 ok, median 73 ms, p95 101 ms
+longest time with no successful try: 1.13 s; the first success after the cut started at 0.05 s after it
+later tries are served from Belgium: compare the medians (the laptop is in London)
+clusters left: rowkey-repl-bel; payments still readable through 'any': 5,413 rows
+
+== teardown (runs also if a step failed)
+deleted rowkey-repl: True
+instance deleted 2026-12-17 18:54 UTC
+instances left in the project:
+rowkey-lab

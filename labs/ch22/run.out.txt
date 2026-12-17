@@ -1,0 +1,50 @@
+
+== 1. two backups of card_profile: standard and hot (kept one day)
+  create a standard backup card_profile-std: 0.6 s
+    state READY, type STANDARD, 27,319 bytes, taken 17:56:32 to 17:56:32 UTC, expires 2026-12-18 17:56 UTC
+  create a hot backup card_profile-hot: 0.7 s
+    state READY, type HOT, 27,319 bytes, taken 17:56:33 to 17:56:34 UTC, expires 2026-12-18 17:56 UTC
+NAME              TABLE         BACKUP_TYPE  STATE  SIZE_BYTES
+card_profile-hot  card_profile  HOT          READY  27319
+card_profile-std  card_profile  STANDARD     READY  27319
+
+== 2. restore each to a new table; compare rows and cells with the source
+card_profile now: 200 rows, 1400 cells (every version)
+  restore card_profile-std to a new table ch22_restored: 1.9 s
+    ch22_restored: 200 rows, 1400 cells: the same as card_profile
+    restore_info: source BACKUP, backup card_profile-std, taken from card_profile
+  restore card_profile-hot to a new table ch22_restored: 43.4 s
+    ch22_restored: 200 rows, 1400 cells: the same as card_profile
+    restore_info: source BACKUP, backup card_profile-hot, taken from card_profile
+  deleted ch22_restored
+
+== 3. delete a table by mistake, then undelete it: what comes back?
+ch22_undelete: 5 rows, families profile and risk, an authorized view risk_only; deletion protection False
+deleted the table
+  get_table now: NotFound: Not found: projects/your-project-id/instances/rowkey-lab/tables/ch22_undelete
+  undelete_table: 32.3 s
+  back: families ['profile', 'risk']; deletion protection True
+  rows and cells: (5, 10)
+  authorized views: none
+
+== 4. the automated backup policy (on the undeleted table)
+  before: policy retention 0 days, frequency 0 h
+  switch on the automated backup policy (keep 3 days, one a day): 1.1 s
+  after: policy retention 3 days, frequency 24 h
+  switch it off again: 1.9 s
+  now: policy retention 0 days, frequency 0 h
+
+== 5. a recovery drill, timed: lost rows put back from the backup
+set-up: 'production' = ch22_prod, restored from card_profile-std (so the real card_profile is not touched)
+  restore to ch22_prod: 1.9 s
+the incident at 0 s: a bad job deletes 20 cards' profiles; ch22_prod (200, 1400) -> (180, 1260)
+  1. restore the latest backup to a new table ch22_restored: 1.6 s
+  2. copy the 20 lost rows back from ch22_restored: 0.1 s
+  3. check: ch22_prod (200, 1400): all back
+recovered 2 s after the incident (the time to notice it is not in this figure)
+deleted ch22_prod and ch22_restored
+
+== 6. clean up: the temporary tables and the backups
+deleted backup card_profile-hot
+deleted backup card_profile-std
+backups of this lab left on rowkey-lab: 0
