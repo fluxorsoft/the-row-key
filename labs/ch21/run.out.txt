@@ -1,0 +1,117 @@
+
+== 0. (chapter 23) the customer-managed key, before the instance
+done: see labs/ch23/cmek.out.txt
+
+== 1. the instance (one node in London), a table split in 16, and the load generator next to it
+started 2026-12-17 19:03 UTC
+instance rowkey-perf: one cluster in europe-west2-b, 1 node, SSD, encrypted with the chapter 23 key: 8 s
+instance rowkey-perf: edition ENTERPRISE, type PRODUCTION, state READY
+  labels: book=the-row-key
+  cluster rowkey-perf-c1: zone europe-west2-b, SSD, 1 node(s), NODE_SCALING_FACTOR_UNSPECIFIED, state READY
+    autoscaling: off (manual node count)
+    encryption: customer-managed key projects/your-project-id/locations/europe-west2/keyRings/rowkey-ring/cryptoKeys/rowkey-cmek
+  app profile default: single cluster rowkey-perf-c1, single-row transactions allowed, priority PRIORITY_HIGH
+table load: created with 16 tablets (split at the first hex digit of the key)
+bucket gs://your-project-id-rowkey-ch21: 26 wheels and the load test
+network rowkey-net, subnet 10.91.0.0/24 with private Google access (no NAT, no firewall rule opened)
+service account rowkey-loadgen: objectAdmin on the bucket, bigtable.user on rowkey-perf (nothing on the project)
+VM rowkey-loadgen (e2-standard-4, Spot, no public address) created 19:07 UTC; waiting for it to report ready
+cores 4
+the VM could read the table 54 s after it was ready (last answer: probe ok)
+
+== 2. one node: writes (batches of 100 rows), then reads (100 random keys a request), then a mix
+1 node: write, 4 processes x 16 threads, batch 100, 180 s
+  write:    14,642 rows a second;     146 requests a second; latency median  406.7 ms, p95  755.7 ms
+  rows a second, each 10 s: 14.4k 14.3k 14.8k 14.4k 14.7k 13.9k 14.7k 14.1k 14.5k 14.4k 14.9k 14.8k 15.1k 14.5k 15.1k 14.9k 14.9k 14.6k
+  this machine: worker processes used 3.7 of 4 CPU cores on average
+1 node: read, 4 processes x 16 threads, batch 100, 120 s
+  read :    27,327 rows a second;     273 requests a second; latency median  223.0 ms, p95  338.7 ms
+  rows a second, each 10 s: 28.5k 26.4k 28.2k 26.6k 27.3k 26.0k 26.4k 26.3k 26.8k 28.2k 27.6k 28.8k
+  this machine: worker processes used 3.4 of 4 CPU cores on average
+1 node: mix, 4 processes x 32 threads, batch 100, 90 s
+  read :       689 rows a second;     689 requests a second; latency median  157.7 ms, p95  292.1 ms
+  write:       692 rows a second;     692 requests a second; latency median   15.4 ms, p95   33.3 ms
+  rows a second, each 10 s: 1.4k 1.4k 1.3k 1.4k 1.4k 1.4k 1.4k 1.3k 1.4k
+  this machine: worker processes used 3.4 of 4 CPU cores on average
+
+== 3. one node: scans (a sixteenth of the table each, filtered on the server to nothing): work for the nodes, not the client
+1 node: scan, 4 processes x 16 threads, batch 100, 120 s
+  scan : 1,681,568 rows a second;      10 requests a second; latency median 6438.8 ms, p95 7292.8 ms
+  rows a second, each 10 s: 1054.2k 2108.5k 2108.5k 1449.6k 1713.1k 2075.5k 1087.2k 1153.1k 2009.6k 1153.1k 2009.6k 1202.5k
+  this machine: worker processes used 0.1 of 4 CPU cores on average
+
+== 4. scale to 3 nodes, then scan at once and for 8 minutes: the cold start
+scaling at 19:18:42 UTC
+cluster rowkey-perf-c1: 3 nodes, state READY; the change took 4 s
+3 nodes, from the moment the scaling finished: scan, 4 processes x 16 threads, batch 100, 480 s
+  scan : 3,176,104 rows a second;      19 requests a second; latency median 1503.5 ms, p95 11373.5 ms
+  rows a second, each 30 s: 2553.2k 2707.0k 2531.3k 2750.9k 2558.7k 2701.5k 2750.9k 2514.8k 3140.8k 3673.4k 3047.4k 3706.3k 3893.0k 4008.3k 3975.4k 3953.4k
+  this machine: worker processes used 0.1 of 4 CPU cores on average
+
+== 5. three nodes, warm: the same tests again
+3 nodes: scan, 4 processes x 16 threads, batch 100, 120 s
+  scan : 4,107,143 rows a second;      25 requests a second; latency median 2535.4 ms, p95 4887.5 ms
+  rows a second, each 10 s: 3640.4k 3722.8k 3986.3k 4233.4k 3936.9k 4085.2k 4019.3k 3953.4k 4068.7k 4217.0k 4068.7k 4299.3k
+  this machine: worker processes used 0.2 of 4 CPU cores on average
+3 nodes: read, 4 processes x 16 threads, batch 100, 120 s
+  read :    21,592 rows a second;     216 requests a second; latency median  286.3 ms, p95  430.8 ms
+  rows a second, each 10 s: 19.7k 19.6k 22.0k 21.6k 22.4k 21.7k 20.8k 22.1k 22.3k 21.6k 22.5k 22.1k
+  this machine: worker processes used 3.2 of 4 CPU cores on average
+3 nodes: write, 4 processes x 16 threads, batch 100, 120 s
+  write:    13,745 rows a second;     137 requests a second; latency median  430.0 ms, p95  835.3 ms
+  rows a second, each 10 s: 12.9k 14.5k 13.6k 13.3k 13.8k 13.4k 13.9k 13.3k 13.7k 14.1k 14.1k 13.9k
+  this machine: worker processes used 3.7 of 4 CPU cores on average
+
+== 6. (chapter 23) the instance's encryption; the key disabled for five minutes
+done: see labs/ch23/cmek.out.txt
+
+== 7. the cluster's CPU and node count, minute by minute (Cloud Monitoring)
+minute (UTC)  nodes  CPU   hottest node
+  18:56        1     0%     0%
+  18:57        1     1%     1%
+  18:58        1     1%     1%
+  18:59        1     1%     1%
+  19:00        1     2%     2%
+  19:01        1     9%     9%
+  19:02        1     8%     8%
+  19:03        1     0%     0%
+  19:04        1     0%     0%
+  19:05        1     1%     1%
+  19:06        1     1%     1%
+  19:07        1     1%     1%
+  19:08        1     1%     1%
+  19:09        1     3%     3%
+  19:10        1    14%    14%
+  19:11        1    28%    28%
+  19:12        1    27%    27%
+  19:13        1    23%    23%
+  19:14        1    21%    21%
+  19:15        1    17%    17%
+  19:16        1    25%    25%
+  19:17        1    36%    36%
+  19:18        1    61%    61%
+  19:19        3    40%    77%
+  19:20        3    39%    70%
+  19:21        3    66%    88%
+  19:22        3    68%   100%
+  19:23        3    69%   100%
+  19:24        3    73%    98%
+  19:25        3    77%    92%
+  19:26        3    85%   100%
+  19:27        3    93%    98%
+  19:28        3    65%    79%
+  19:29        3    74%    77%
+  19:30        3    83%    91%
+  19:31        3    25%    30%
+  19:32        3    10%    13%
+  19:33        3     6%     7%
+  19:34        3    10%    11%
+  19:35        3    11%    12%
+  19:36        3     2%     3%
+  19:37        3     1%     1%
+
+== teardown (runs also if a step failed)
+deleted rowkey-perf: True
+instance deleted 2026-12-17 19:40 UTC
+load generator removed: VM, subnet, network, bucket, service account
+left in the project: instances [rowkey-lab ], VMs named rowkey-loadgen []

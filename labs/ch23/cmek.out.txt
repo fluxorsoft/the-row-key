@@ -1,0 +1,54 @@
+
+== 1. a key ring and a key in London, the same region as the cluster
+version 1 was scheduled for destruction by an earlier run: restore it and enable it again
+DISABLED
+ENABLED
+destroyScheduledDuration: 86400s
+name: rowkey-cmek
+primary:
+  algorithm: GOOGLE_SYMMETRIC_ENCRYPTION
+  protectionLevel: SOFTWARE
+  state: ENABLED
+purpose: ENCRYPT_DECRYPT
+
+== 2. Bigtable's service agent may encrypt and decrypt with this key (and nothing else)
+Updated IAM policy for key [rowkey-cmek].
+roles/cloudkms.cryptoKeyEncrypterDecrypter
+ROLE                                            MEMBERS
+['roles/cloudkms.cryptoKeyEncrypterDecrypter']  [['serviceAccount:service-PROJECT_NUMBER@gcp-sa-bigtable.iam.gserviceaccount.com']]
+
+== 3. what Bigtable reports: the cluster's key, and each table's encryption state
+cluster rowkey-perf-c1: kms_key_name = europe-west2/keyRings/rowkey-ring/cryptoKeys/rowkey-cmek
+table load: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+for comparison, rowkey-lab card_profile on rowkey-lab-c1: GOOGLE_DEFAULT_ENCRYPTION
+
+== 4. disable the key version and watch the instance (reads every 15 s for up to 5 minutes)
+DISABLED
+  +  0 s  read 10 rows in 457 ms  | table says: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+  + 16 s  read 10 rows in 68 ms  | table says: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+  + 31 s  read 10 rows in 47 ms  | table says: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+  + 46 s  read 10 rows in 53 ms  | table says: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+  + 61 s  read 10 rows in 33 ms  | table says: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+  + 76 s  read 10 rows in 46 ms  | table says: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+  + 92 s  read 10 rows in 39 ms  | table says: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+  +107 s  read 10 rows in 50 ms  | table says: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+  +122 s  read 10 rows in 42 ms  | table says: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+  +137 s  read 10 rows in 46 ms  | table says: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+  +152 s  read 10 rows in 45 ms  | table says: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+  +167 s  read 10 rows in 38 ms  | table says: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+  +182 s  read 10 rows in 36 ms  | table says: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+  +197 s  read 10 rows in 63 ms  | table says: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+  +212 s  read 10 rows in 34 ms  | table says: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+  +227 s  read 10 rows in 59 ms  | table says: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+  +243 s  read 10 rows in 48 ms  | table says: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+  +258 s  FailedPrecondition: Failed to read from the table ''projects/your-project-id/instances/rowkey-perf/tables/load'. Request failed due to a problematic CMEK state. For ex  | table says: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+  +274 s  FailedPrecondition: Failed to read from the table ''projects/your-project-id/instances/rowkey-perf/tables/load'. Request failed due to a problematic CMEK state. For ex  | table says: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+  +289 s  FailedPrecondition: Failed to read from the table ''projects/your-project-id/instances/rowkey-perf/tables/load'. Request failed due to a problematic CMEK state. For ex  | table says: rowkey-perf-c1: CUSTOMER_MANAGED_ENCRYPTION, key version 1, status code 0
+ENABLED
+
+== 5. schedule the key version for destruction
+destroyTime: '2026-12-18T19:41:53.075756Z'
+state: DESTROY_SCHEDULED
+NAME  STATE              DESTROY_TIME
+1     DESTROY_SCHEDULED  2026-12-18T19:41:53.075756Z
+(a key ring and a key name are permanent in Cloud KMS: only the versions, which hold the key material, go)

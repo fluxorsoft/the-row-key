@@ -1,0 +1,51 @@
+
+== 1. where permissions are set: the instance, each table, each view (rowkey-lab as the earlier labs left it)
+  instance                           rowKeySqlCaller: serviceAccount:rowkey-fraud
+  table payments                     (no bindings of its own)
+  table card_profile                 (no bindings of its own)
+  authorized view fraud_view         bigtable.user: serviceAccount:rowkey-fraud
+  logical view card_risk             bigtable.reader: serviceAccount:rowkey-fraud
+  materialized view merchant_daily   (no bindings of its own)
+  (the project's own policy is not printed here: it grants roles on every instance and table in it)
+
+== 2. the app team: roles/bigtable.user on the instance, for this lab only (removed at the end)
+granted; waiting 130 s for it to come into force (chapter 12 measured 121 s)
+
+== 3. the same eight actions as each team (short-lived tokens, never printed)
+                                           app team (rowkey-app)                        fraud team (rowkey-fraud)
+  read a payment (table payments)          ok                                           REFUSED (bigtable.tables.readRows)
+  read a profile, whole row (table)        ok: families profile, risk                   REFUSED (bigtable.tables.readRows)
+  read a profile through fraud_view        ok: families risk                            ok: families risk
+  write a risk score through fraud_view    ok                                           ok
+  write a payment (table payments)         ok                                           REFUSED (bigtable.tables.mutateRows)
+  SQL on the table card_profile            ok                                           REFUSED (bigtable.tables.readRows)
+  SQL on the logical view card_risk        ok                                           ok
+  create a table                           REFUSED (bigtable.tables.create)             REFUSED (bigtable.tables.create)
+
+== 4. take the app team's grant away again; the instance policy is back to what it was
+the book identities on the instance, before and after: True [('rowKeySqlCaller', 'serviceAccount:rowkey-fraud')]
+
+== 5. encryption in transit: the endpoint every client talks to
+  bigtable.googleapis.com:443  protocol TLSv1.3, cipher TLS_AES_256_GCM_SHA384
+  certificate for edgecert.googleapis.com (15 names, bigtable.googleapis.com matched), issued by Google Trust Services WR2, valid until Feb 22 08:39:38 2027 GMT
+  verified against this machine's trusted roots: yes (the handshake would have failed otherwise)
+
+== 6. the audit trail: Admin Activity log entries for the instances and clusters of Part 5 (always on, free)
+TIMESTAMP            METHOD_NAME                                                          RESOURCE_NAME    PRINCIPAL_EMAIL
+2026-12-17 18:17:12  google.bigtable.admin.v2.BigtableInstanceAdmin.CreateInstance        rowkey-repl      (a person)
+2026-12-17 18:17:07  google.bigtable.admin.v2.BigtableInstanceAdmin.CreateInstance        rowkey-repl      (a person)
+2026-12-17 18:16:18  google.bigtable.admin.v2.BigtableInstanceAdmin.DeleteInstance        rowkey-repl      (a person)
+2026-12-17 18:14:06  google.bigtable.admin.v2.BigtableInstanceAdmin.DeleteCluster         rowkey-repl-lon  (a person)
+2026-12-17 18:14:03  google.bigtable.admin.v2.BigtableInstanceAdmin.DeleteCluster         rowkey-repl-lon  (a person)
+2026-12-17 17:36:54  google.bigtable.admin.v2.BigtableInstanceAdmin.CreateInstance        rowkey-repl      (a person)
+2026-12-17 17:36:36  google.bigtable.admin.v2.BigtableInstanceAdmin.CreateInstance        rowkey-repl      (a person)
+2026-12-17 17:35:10  google.bigtable.admin.v2.BigtableInstanceAdmin.CreateInstance        rowkey-repl      (a person)
+2026-12-17 17:35:06  google.bigtable.admin.v2.BigtableInstanceAdmin.CreateInstance        rowkey-repl      (a person)
+2026-12-17 17:29:55  google.bigtable.admin.v2.BigtableInstanceAdmin.DeleteInstance        rowkey-tf        (a person)
+2026-12-17 17:29:42  google.bigtable.admin.v2.BigtableInstanceAdmin.PartialUpdateCluster  rowkey-tf-c1     (a person)
+2026-12-17 17:29:42  google.bigtable.admin.v2.BigtableInstanceAdmin.PartialUpdateCluster  rowkey-tf-c1     (a person)
+
+== 7. not run here
+VPC Service Controls (a perimeter around the project's APIs) and Access Transparency (logs of Google staff
+access) are set on an organisation; this project has none, so neither can be shown. Data Access audit logs
+(off by default, paid by volume): labs/verify/run_audit_check.*.out.txt switched them on and off again.
