@@ -1,0 +1,25 @@
+
+== 1. create the table
+created card_notes
+
+== 2. write 40 notes with invented 8-dimension embeddings
+written 40 of 40
+
+== 3a. the 3 nearest notes of card 1042, question vector written into the SQL
+b'card#1042#note#8202499987' b'invented dispute note 12 for card 1042'
+b'card#1042#note#8202499985' b'invented dispute note 14 for card 1042'
+b'card#1042#note#8202499999' b'invented dispute note 0 for card 1042'
+
+== 3b. the same, question vector and key prefix as query parameters
+b'card#1042#note#8202499987' b'invented dispute note 12 for card 1042'
+b'card#1042#note#8202499985' b'invented dispute note 14 for card 1042'
+b'card#1042#note#8202499999' b'invented dispute note 0 for card 1042'
+
+== 4. SQL against brute force, 5 questions
+0 SAME ['card#1042#note#8202499993', 'card#1042#note#8202499991', 'card#1042#note#8202499992']
+1 SAME ['card#1042#note#8202499997', 'card#1042#note#8202499994', 'card#1042#note#8202499992']
+2 SAME ['card#1042#note#8202499986', 'card#1042#note#8202499998', 'card#1042#note#8202499995']
+3 SAME ['card#1042#note#8202499997', 'card#1042#note#8202499984', 'card#1042#note#8202499983']
+4 SAME ['card#1042#note#8202499993', 'card#1042#note#8202499994', 'card#1042#note#8202499991']
+
+== 5. delete the table
