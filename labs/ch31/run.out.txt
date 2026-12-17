@@ -1,0 +1,168 @@
+started at 18:22:24 UTC
+
+== 1. one payment, followed: the write, the counter, the fraud check, the merchant totals
+test card 0031: profile and a risk score of 0.12 written to card_profile
+1. the payment (Q1): 27.50 GBP at m-900, written to payments as card#0031#8202468250810 in 51 ms
+2. the fraud counter (Q4): AddToCell vel:pay#202612171820 +1 in 24 ms
+3. the fraud check's three reads:
+   latest payments of the card (Q2): 1 row(s), newest 18:22:29, 64 ms
+   the profile and risk score (Q5): status active, limit 300000, score 0.12, 35 ms
+   payments in the last 10 minutes (Q4): 1, 25 ms
+   from the payment's write to the end of the fraud check: 147 ms
+4. merchant_daily (Q6) showed m-900 on 2026-12-17: [{'payments': 1, 'pence': 2750}] 3.2 s after the write
+
+== 2. the two teams: the fraud team through its authorized view, and SQL on the logical view
+5. the fraud team (rowkey-fraud) through fraud_view: risk:model=fraud-v3, risk:reason=none, risk:score=0.12, vel:pay#202612171820=1  (no profile family)
+   the same identity on the table: REFUSED (Access denied. Missing IAM permission: bigtable.tables.readRows.)
+6. SQL on the logical view card_risk, with the reader grant on the view only: [{'card_id': '0031', 'score': 0.12, 'reason': 'none'}]
+
+== 3. the risk alert, set up: a network, a bucket, a topic, an identity, an app profile, the change stream (PAID from here)
+-- a network for the job's worker: no public IP, so the subnet needs private Google access
+rowkey-ch31-subnet	10.91.0.0/24	True
+-- a bucket (staging, temp, and the dead-letter folder), a topic and a subscription
+your-project-id-rowkey-ch31	EUROPE-WEST2
+rowkey-ch31-risk-sub	rowkey-ch31-risk
+-- the job's own identity, and only what it needs
+rowkey-ch31-df: dataflow.worker (project), bigtable.admin (instance rowkey-lab only), pubsub.publisher + pubsub.viewer (the topic), storage.objectAdmin (the bucket)
+-- an app profile for the change stream reader: single-cluster routing, single-row transactions
+rowkey-ch31-cs	rowkey-lab-c1	True
+-- the change stream on card_profile, kept for 1 day
+change stream retention: 86400s
+
+== 4. the Dataflow job from Google's template Bigtable_Change_Streams_to_PubSub (the profile family ignored)
+gcloud dataflow flex-template run rowkey-ch31-alert --region europe-west2 \
+  --template-file-gcs-location gs://dataflow-templates-europe-west2/latest/flex/Bigtable_Change_Streams_to_PubSub \
+  --service-account-email rowkey-ch31-df@your-project-id.iam.gserviceaccount.com --subnetwork .../rowkey-ch31-subnet --disable-public-ips \
+  --worker-machine-type e2-standard-2 --num-workers 1 --max-workers 1 \
+  --staging-location gs://your-project-id-rowkey-ch31/staging --temp-location gs://your-project-id-rowkey-ch31/temp \
+  --parameters '^;^bigtableReadInstanceId=rowkey-lab;bigtableReadTableId=card_profile;bigtableChangeStreamAppProfile=rowkey-ch31-cs;pubSubTopic=rowkey-ch31-risk;bigtableChangeStreamIgnoreColumnFamilies=profile;dlqDirectory=gs://your-project-id-rowkey-ch31/dlq/;dlqRetryMinutes=1'
+job launched at 18:25:17 UTC
+job state JOB_STATE_RUNNING at 18:27:47 UTC, 154 s after the launch
+
+== 5. wait for the pipeline to read the stream: write a score every 20 s until the first alert arrives
+the first alert arrived 126 s after this step began (4 score change(s) written)
+
+== 6. the risk score jumps: how long until the alert?
+the fraud model writes ONE mutation for card 0031: risk:score 0.12 -> 0.91, risk:reason velocity, profile:status review (write returned at 18:30:20.283 on this machine)
+2 message(s) on the alert topic:
+    {"rowKey": "card#0031", "modType": "SET_CELL", "columnFamily": "risk", "column": "score", "value": "0.91", "commitTimestamp": "1797532220664906", "timestamp": "1797532219866000"}
+      cell written 18:30:19.866 (Bigtable's clock), published 18:30:20.379 (Pub/Sub's clock): 0.51 s; received here 2.25 s after the write returned
+    {"rowKey": "card#0031", "modType": "SET_CELL", "columnFamily": "risk", "column": "reason", "value": "velocity", "commitTimestamp": "1797532220664906", "timestamp": "1797532219866000"}
+      cell written 18:30:19.866 (Bigtable's clock), published 18:30:20.406 (Pub/Sub's clock): 0.54 s; received here 2.25 s after the write returned
+    nothing from family profile: the job ignores it (bigtableChangeStreamIgnoreColumnFamilies=profile)
+
+== 7. the open question: how does a counter increment (AddToCell on the aggregate family vel) show in the stream?
+(a) a mutation with only an AddToCell: vel:pay#202612171830 +1, written at 18:30:46.623
+    messages in 45 s: 0
+(b) ONE mutation with a SetCell on risk:reason AND an AddToCell on vel, written at 18:31:43.165
+    messages in 45 s: 0
+(c) a plain SetCell again, to show the job is still running, written at 18:32:38.717
+    messages in 45 s: 0
+    the counter in the table: vel:pay#202612171820=1, vel:pay#202612171830=2
+... two minutes for the dead-letter folder and the retries
+objects under gs://<bucket>/dlq/: 0
+messages that arrived late, pulled for 30 s: 0
+the job's log:
+    log lines with UnsupportedEntryException: 44
+    Cloud Bigtable change stream entry of type com.google.cloud.bigtable.data.v2.models.AutoValue_AddToCell is not supported. The entry was put into a DLQ directory.
+    encountered error during processing, will be retried (possibly on another worker)
+    job state now: JOB_STATE_RUNNING
+the first job ran for 673 s from launch to this point
+
+== 7b. would ignoring the family vel help? A second job with profile AND vel ignored
+dataflow job 2026-12-17_10_25_17-5334993847827752749: JOB_STATE_CANCELLED
+gcloud dataflow flex-template run rowkey-ch31-alert2 --region europe-west2 \
+  --template-file-gcs-location gs://dataflow-templates-europe-west2/latest/flex/Bigtable_Change_Streams_to_PubSub \
+  --service-account-email rowkey-ch31-df@your-project-id.iam.gserviceaccount.com --subnetwork .../rowkey-ch31-subnet --disable-public-ips \
+  --worker-machine-type e2-standard-2 --num-workers 1 --max-workers 1 \
+  --staging-location gs://your-project-id-rowkey-ch31/staging --temp-location gs://your-project-id-rowkey-ch31/temp \
+  --parameters '^;^bigtableReadInstanceId=rowkey-lab;bigtableReadTableId=card_profile;bigtableChangeStreamAppProfile=rowkey-ch31-cs;pubSubTopic=rowkey-ch31-risk;bigtableChangeStreamIgnoreColumnFamilies=profile,vel;dlqDirectory=gs://your-project-id-rowkey-ch31/dlq/;dlqRetryMinutes=1'
+job launched at 18:38:17 UTC
+job state JOB_STATE_RUNNING at 18:40:14 UTC, 120 s after the launch
+the first alert arrived 149 s after this step began (4 score change(s) written)
+(d) with vel ignored too: an AddToCell vel:pay#202612171840 +1, written at 18:43:07.290
+(e) then a plain SetCell risk:score 0.95, written at 18:43:12.324
+    messages in 60 s: 0
+messages that arrived late, pulled for 30 s: 0
+the second job's log:
+    log lines with UnsupportedEntryException: 16
+    Cloud Bigtable change stream entry of type com.google.cloud.bigtable.data.v2.models.AutoValue_AddToCell is not supported. The entry was put into a DLQ directory.
+    encountered error during processing, will be retried (possibly on another worker)
+    job state now: JOB_STATE_RUNNING
+the second job ran for 420 s from launch to this point
+
+== 8. tear the alert down now (the paid part ends here)
+dataflow job 2026-12-17_10_38_17-7970638662608734589: JOB_STATE_CANCELLED
+card_profile change stream: off
+deleted the job's metadata table __change_stream_md_table
+deleted app profile rowkey-ch31-cs
+deleted subscription rowkey-ch31-risk-sub
+deleted topic rowkey-ch31-risk
+deleted bucket gs://your-project-id-rowkey-ch31
+removed bigtable.admin on rowkey-lab from rowkey-ch31-df
+removed dataflow.worker on the project from rowkey-ch31-df
+deleted service account rowkey-ch31-df
+deleted subnet rowkey-ch31-subnet
+deleted network rowkey-ch31-net
+paid resources gone at 18:48:13 UTC
+
+== 9. bad day, drill 1: a schema change gone wrong, caught by deletion protection
+table ch31_drill: families profile, risk, vel; 3 rows; deletion protection ON
+a change script that should have dropped an unused family drops 'risk' instead:
+    REFUSED: FailedPrecondition: Unable to delete the column families: {risk} from the table projects/your-project-id/instances/rowkey-lab/tables/ch31_drill because its deletion protection field is set to true.
+... and then tries to delete the table:
+    REFUSED: FailedPrecondition: Unable to delete table projects/your-project-id/instances/rowkey-lab/tables/ch31_drill because the deletion protection field is set to true.
+afterwards: families ['profile', 'risk', 'vel']; the 3 rows are still there
+
+== 10. bad day, drill 2: the table is deleted anyway, and brought back with undelete
+deletion protection turned off (as a hurried operator would); the table deleted:
+Deleted table [ch31_drill].
+tables now: card_profile ch13_gc payments weather-data 
+undelete took 40 s; tables now: card_profile ch13_gc ch31_drill payments weather-data 
+ch31_drill: 3 rows, 6 cells, checksum 0adad1e48e8a42a8
+deletion protection of the table that came back: True
+ch31_drill deleted again (it can be undeleted for about seven days)
+
+== 11. bad day, drill 3: restore card_profile from a backup into a new table, and compare
+Created backup [ch31-card-profile].
+backup created in 5 s
+ch31-card-profile	31902	READY	STANDARD
+..................done.
+restored into ch31_restored in 7 s
+card_profile: 201 rows, 1424 cells, checksum 759d18161f6bc40c
+ch31_restored: 201 rows, 1424 cells, checksum 759d18161f6bc40c
+column families of card_profile, then of the restored table straight away and two minutes later:
+profile		versions() > 1				{}
+risk		(versions() > 5 || age() > 90d)		{}
+vel		age() > 1d				{"aggregateType":{"inputType":{"int64Type":{"encoding":{"bigEndianBytes":{}}}}, "sum":{}}}
+profile		<never>		{}
+risk		<never>		{}
+vel		<never>		{"aggregateType":{"inputType":{"int64Type":{"encoding":{"bigEndianBytes":{}}}}, "sum":{}}}
+profile		<never>		{}
+risk		<never>		{}
+vel		<never>		{"aggregateType":{"inputType":{"int64Type":{"encoding":{"bigEndianBytes":{}}}}, "sum":{}}}
+ch31_restored deleted
+backup ch31-card-profile deleted
+
+== 12. clean up the test card (and everything else, in the teardown below)
+
+== teardown (runs on every exit)
+card_profile change stream: off
+test card 0031: 1 payment row(s) and the card_profile row deleted; payment rows left: 0; card_profile row left: False
+merchant_daily: m-900 gone after 5.2 s
+merchant_daily now counts 53,924 payments
+-- what is left (the proof)
+active Dataflow jobs:        none
+networks rowkey-ch31-*:      none
+subnets rowkey-ch31-*:       none
+buckets *-rowkey-ch31:       none
+topics rowkey-ch31-*:        none
+subscriptions rowkey-ch31-*: none
+service account rowkey-ch31-df: none
+project bindings for it:     none
+instance bindings for it:    none
+app profiles:                default 
+card_profile change stream:  off
+backups on the instance:     none
+tables:                      card_profile ch13_gc payments weather-data 
+finished at 18:53:50 UTC

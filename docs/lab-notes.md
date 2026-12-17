@@ -591,3 +591,89 @@ On rowkey-lab (`run.out.txt`), and in the chapter 19 session for what needs a se
   the card's 278 rows copied back in 0.2 s; read straight after: 278 in London, 11 in Belgium (replication of the
   repair was still under way). The drill took 146 s.
 
+## Chapter 31: Fernhollow, end to end
+
+Two full runs on 2026-12-17 (17:57 to 18:20 and 18:22 to 18:54 UTC); `labs/ch31/run.out.txt` is the second, which
+added a second Dataflow job (vel ignored) and the late pulls. The paid part (network, bucket, topic, service
+account, Dataflow) existed 18 and 26 minutes; see `docs/spend-part7.md`. The teardown runs on every exit and the
+run ends with the listing that proves it (`labs/ch31/teardown.sh` does the same by hand).
+
+- **The test card** is 0031 (not one of the 200 cards) and its merchant `m-900` (not one of the 40), so its row in
+  `merchant_daily` is its own and the bank's totals are untouched. Added during the run: a profile row
+  `card#0031` in card_profile (profile, risk, vel cells) and one payment row `card#0031#...` in payments. Both are
+  deleted at the end; `merchant_daily` drops `m-900` again after 4.1 to 5.2 s and counts 53,924 payments as before.
+- **One payment followed** (laptop to London, client already open): payment write 49 to 51 ms (123 ms in a trial
+  with a cold client); AddToCell on `vel` 21 to 24 ms; the fraud check's three reads: latest payments (Q2) 63 to
+  64 ms, profile and score (Q5) 32 to 35 ms, the 10-minute counter (Q4) 19 to 25 ms; from the payment's write to the
+  end of the fraud check 134 to 147 ms (all sequential; an application would run the three reads at once).
+  `merchant_daily` showed the payment 3.2 s, 8.2 s and 4.4 s after the write (three runs): "a few seconds, under ten"
+  holds, as in chapter 12.
+- The fraud team (`rowkey-fraud`, impersonated) through `fraud_view` saw risk and vel only; on the table: REFUSED
+  `Missing IAM permission: bigtable.tables.readRows.`; SQL on `card_risk` returned `{'card_id': '0031', 'score':
+  0.12, 'reason': 'none'}`. The chapter 12 grants were still in force.
+- **Change streams work on the free trial instance** (the spike had only tried a paid one). The trial page lists no
+  change-stream limit, and `--change-stream-retention-period=1d` was accepted on `card_profile`, a table with an
+  aggregate family and an authorized view.
+- **Set-up that worked first time** (the spike's lessons applied): subnet 10.91.0.0/24 with private Google access;
+  worker identity with dataflow.worker (project), bigtable.admin (the instance only: the job creates
+  `__change_stream_md_table`), pubsub.publisher AND pubsub.viewer (the topic), storage.objectAdmin (the bucket); app
+  profile with single-cluster routing and transactional writes. The flex template's parameters had to be passed
+  with gcloud's `^;^` delimiter form for the second job, because `bigtableChangeStreamIgnoreColumnFamilies=profile,vel`
+  contains a comma.
+- **Times:** launch to Running 199 s, 154 s and 120 s (three jobs); Running to the first alert another 126 to
+  171 s (the lab writes a score every 20 s until one arrives: 4 or 5 writes). So allow about 5 to 6 minutes from
+  launch before the alert works. The job's metadata table appears on the instance as `__change_stream_md_table`
+  and counts as a table.
+- **The alert:** one mutation with risk:score 0.12 -> 0.91, risk:reason and profile:status gave exactly two
+  messages (score and reason, one per cell, `modType` SET_CELL), nothing for `profile`. From the cell's timestamp
+  (set by Bigtable when the write was applied) to Pub/Sub's publish time: 0.51 and 0.54 s; received on the laptop
+  2.25 s after the write call returned (1.57 to 2.03 s in run 1; the subscriber pulls, it does not stream).
+- **Do not use `commitTimestamp` for latency:** in run 1 it was 0.35 to 0.40 s LATER than Pub/Sub's publish time,
+  and in both runs about 0.8 s later than the cell timestamp of the same write. The lab measures from the cell
+  timestamp instead (server-assigned, because the write sets none).
+- **OPEN-CHECKS item 9, settled: how an AddToCell increment appears.** It does not appear at all in the template's
+  output, and it stops the pipeline:
+  - (a) a mutation with only `AddToCell vel +1`: no Pub/Sub message in 45 s. (b) one mutation with a SetCell on
+    risk:reason AND an AddToCell: no message, not even for the SetCell. (c) a plain SetCell afterwards: no message
+    in 45 s, none in a further pull after two minutes, none in a last 30 s pull. Before the AddToCell the same
+    SetCell arrived in about 2 s.
+  - The dead-letter folder `gs://<bucket>/dlq/` was EMPTY (0 objects) three minutes later, although the error text
+    says the entry was put there.
+  - The job's log, 44 error lines in about 6 minutes, all the same: `UnsupportedEntryException: Cloud Bigtable
+    change stream entry of type com.google.cloud.bigtable.data.v2.models.AutoValue_AddToCell is not supported. The
+    entry was put into a DLQ directory. Please update your Dataflow template with the latest template version`, each
+    followed by `Work item ... encountered error during processing, will be retried (possibly on another worker)`.
+    The job stayed in JOB_STATE_RUNNING: nothing tells you it has stopped delivering except the silence and the log.
+  - **Ignoring the family does not help.** A second job with `bigtableChangeStreamIgnoreColumnFamilies=profile,vel`:
+    an AddToCell, then 5 s later a plain SetCell on risk:score: 0 messages in 60 s and 0 in a further 30 s; 16 of the
+    same error lines. The template's code (read on its documentation page) checks the entry type before it checks
+    the ignore list, which matches what was seen.
+  - So: the stream itself carries the increment (the template received an AddToCell entry, so it is the amount
+    added, not a SetCell of the new total), but this template cannot pass it on, and one increment blocks every
+    change after it on that table. Template used: `gs://dataflow-templates-europe-west2/latest/flex/` on 2026-12-17.
+  - Book consequences: chapter 25 should say the Google template does not support aggregate (counter) cells; a
+    table with counters needs either the counters in a separate table with no change stream (Fernhollow's `vel`
+    in its own table), or a consumer of your own (Beam or the Java client) that handles AddToCell. Chapter 31's
+    design keeps `vel` on card_profile, so the chapter must say the alert job and the counter cannot share the table
+    with this template, and show the stall as the "what can go wrong".
+  - Not shown: what the raw change stream record for an AddToCell contains (the value added, its timestamp):
+    the Python client cannot read change streams, and the template gives up before it formats it.
+- **Drill 1, deletion protection:** on a fresh table `ch31_drill` (profile, risk, vel; 3 rows; protection ON):
+  dropping family `risk`: `FailedPrecondition: Unable to delete the column families: {risk} from the table
+  projects/.../tables/ch31_drill because its deletion protection field is set to true.`; deleting the table:
+  `FailedPrecondition: Unable to delete table ... because the deletion protection field is set to true.`
+- **Drill 2, undelete:** protection turned off, `gcloud bigtable instances tables delete`, gone from the list;
+  `gcloud bigtable instances tables undelete` took 28 s and 40 s (two runs); 3 rows, 6 cells, same checksum
+  (0adad1e48e8a42a8). **Surprise: the table came back with deletion protection ON** (`True`), although it was off
+  when it was deleted. The lab turns it off again to delete the table for good; it can be undeleted for about
+  seven days. (Deleted tables did not seem to count towards the 10-table limit on this instance: earlier labs
+  deleted many.)
+- **Drill 3, restore:** a standard backup of card_profile (27 to 32 KB) created in 5 to 6 s, restored to a new
+  table `ch31_restored` in 7 to 8 s; 201 rows, 1,424 cells, identical checksum. **The restored table has NO
+  garbage-collection rules** on any family (cbt `<never>`, straight away and two minutes later), and deletion
+  protection off; the aggregate type of `vel` is kept. Confirmed with the admin API in
+  `labs/ch31/restore_gc.out.txt`; Google's backups page says so: "A new table restored from a backup doesn't
+  inherit the garbage collection policies of the source table." The runbook step after a restore: set the GC rules
+  (and protection) again, from the schema workflow of Part 4, before the table takes writes.
+- Not run on the free instance (one cluster, no replication): a lost cluster and failover (chapter 19's paid
+  session), and a hotspot (chapter 21). The chapter's bad day has three drills here, not five.

@@ -1,0 +1,3 @@
+card_profile   {'profile': 'keep 1 version(s)', 'risk': '(keep 5 version(s) OR keep 90 day(s))', 'vel': 'keep 1 day(s)'}  deletion protection False
+ch31_restored  {'profile': 'no rule', 'risk': 'no rule', 'vel': 'no rule'}  deletion protection False
+Google's backups page: "A new table restored from a backup doesn't inherit the garbage collection policies of the source table."

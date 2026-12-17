@@ -45,6 +45,7 @@ From the repository root, for example: `bash labs/ch03/run.sh 2>&1 | tee my-ch03
 | 13 | `labs/ch13` | Garbage-collection rules, what a read returns before they are applied, a rule changed afterwards, erasing one card |
 | 29 | `labs/ch29` | The Cassandra proxy adapter in Docker; one CQL application run unchanged on Cassandra and on the proxy; what works, what is refused, what is accepted but behaves differently; how the proxy stores a CQL table; sizing from a Cassandra cluster |
 | 30 | `labs/ch30` | Cassandra to Bigtable: the model translated, dual write, a bulk copy, validation per card and field by field, a failed write found and repaired, cut over, roll back, the end of dual writes |
+| 31 | `labs/ch31` | One payment followed through everything; the risk alert from a change stream with the Dataflow template (paid, torn down); how a counter increment stalls it; three bad-day drills: deletion protection, undelete, restore from a backup |
 
 After the chapter 13 lab the instance holds the tables `payments` and `card_profile`, the views `fraud_view`,
 `card_risk` and `merchant_daily`, and the small table `ch13_gc` (see `labs/ch13/later.sh`).
