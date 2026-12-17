@@ -1,0 +1,106 @@
+
+== 0. start again: delete the three views
+deleted fraud_view
+deleted card_risk
+deleted merchant_daily
+
+== 1. create the three views (as the owner: creating a view needs data permissions on its table)
+authorized view fraud_view on card_profile: created in 0.7 s
+logical view card_risk: created in 0.4 s
+    SELECT SPLIT(CAST(_key AS STRING), '#')[OFFSET(1)] AS card_id,
+           CAST(CAST(risk['score'] AS STRING) AS FLOAT64) AS score,
+           CAST(risk['reason'] AS STRING) AS reason
+    FROM `card_profile`
+materialized view merchant_daily: created in 60 s
+    SELECT CAST(tx['merchant'] AS STRING) AS merchant,
+           FORMAT_TIMESTAMP('%Y-%m-%d', TIMESTAMP_MILLIS(9999999999999 - CAST(SPLIT(CAST(_key AS STRING), '#')[OFFSET(2)] AS INT64))) AS day,
+           COUNT(*) AS payments,
+           SUM(TO_INT64(tx['amount'])) AS pence
+    FROM `payments`
+    GROUP BY merchant, day
+
+== 2. give the fraud team's service account its access: on the views, never on the table or the project
+Updated IAM policy for authorized-view [fraud_view].
+granted roles/bigtable.user on authorized view fraud_view (read and write, inside the view)
+granted roles/bigtable.reader on logical view card_risk (set_iam_policy: gcloud has no command for it)
+Updated IAM policy for instance [rowkey-lab].
+granted the custom role rowKeySqlCaller on the instance (one permission: bigtable.instances.executeQuery)
+    rowkey-fraud on instance                           projects/your-project-id/roles/rowKeySqlCaller
+    rowkey-fraud on table card_profile                 (nothing)
+    rowkey-fraud on authorized view fraud_view         roles/bigtable.user
+    rowkey-fraud on logical view card_risk             roles/bigtable.reader
+    rowkey-fraud on materialized view merchant_daily   (nothing)
+
+== 3. the authorized view, used as the fraud team (the refusals are expected)
+(the grants were in force 121 s after this step started)
+REFUSED  fraud  read card 1042 from the TABLE: PermissionDenied: Access denied. Missing IAM permission: bigtable.tables.readRows.
+ALLOWED  fraud  read card 1042 through the view: card#1042: risk:model=fraud-v3, risk:reason=none, risk:score=0.24
+ALLOWED  owner  read card 1042 from the table: card#1042: profile:limit=2500000, profile:opened=2022-11-14, profile:segment=business, profile:status=active, risk:model=fraud-v3, risk:reason=none, r
+ALLOWED  fraud  write a risk score for card 0000 through the view: written
+ALLOWED  fraud  count a payment for card 0000 (AddToCell on vel): written
+REFUSED  fraud  set profile:status through the view: PermissionDenied: Cannot mutate from projects/your-project-id/instances/rowkey-lab/tables/card_profile/authorizedViews/fraud_view because the mutation contains cells outside the Authorized View.
+REFUSED  fraud  a batch of two rows, one of them with a profile column: 1 failed entry from 2 attempted. First: PermissionDenied: Cannot mutate from projects/your-project-id/instances/rowkey-lab/tables/card_profile/authorizedViews/fraud_view because the mutation contains cells outside the Authorized View.
+ALLOWED  fraud  was the good row of that batch written? read card 0001: card#0001: risk:reason=velocity, risk:score=0.87
+ALLOWED  fraud  scan the view, 2 rows: ['card#0000 risk/vel', 'card#0001 risk']
+REFUSED  fraud  delete the whole row of card 0000 through the view: PermissionDenied: Cannot mutate from projects/your-project-id/instances/rowkey-lab/tables/card_profile/authorizedViews/fraud_view because the mutation contains cells outside the Authorized View.
+ALLOWED  fraud  delete its own families from that row: deleted
+REFUSED  fraud  SQL on the table card_profile: PermissionDenied: Access denied. Missing IAM permission: bigtable.tables.readRows.
+ALLOWED  fraud  SQL on the logical view card_risk: [{'card_id': '0001', 'score': 0.87, 'reason': 'velocity'}, {'card_id': '2849', 'score': 0.51, 'reason': 'velocity'}]
+REFUSED  fraud  SQL on the materialized view merchant_daily: PermissionDenied: Access denied. Missing IAM permission: bigtable.materializedViews.readRows.
+
+== 4. the logical view: a saved query, read only, SQL only (the refusals are expected)
+the five cards with the highest score, through the view:
+    card 2849  score 0.51  reason velocity
+    card 1430  score 0.50  reason none
+    card 1620  score 0.50  reason new-merchant
+    card 2756  score 0.47  reason velocity
+    card 6798  score 0.44  reason none
+cards with a score of 0.30 or more: 19
+REFUSED  owner  ask the view for a column it does not show (profile): InvalidArgument: Unrecognized name: profile [at 1:8]
+REFUSED  owner  read the logical view with the data API: NotFound: Not found: projects/your-project-id/instances/rowkey-lab/tables/card_risk
+
+== 5. the materialized view: wait until it has caught up, then ask it Q6
+the view holds every payment 0 s after this step started: 3,600 rows (merchant, day), 53,924 payments, 132,158,142 pence
+the same totals straight from the table:        53,924 payments, 132,158,142 pence
+m-007 on the last three days (Q6):
+    2026-12-16   15 payments     346.05
+    2026-12-15   16 payments     368.62
+    2026-12-14   15 payments     283.49
+Q6 one merchant's days, from the view          median    54.7 ms   p95    71.8 ms   (10 runs)
+the same total worked out from payments        median   924.5 ms   p95   973.0 ms   (10 runs)
+the first two rows of the view through the data API (its row key is built from the GROUP BY columns):
+    key b'm-001\x00\x012026-09-18'
+        default:          b''
+        default:payments  b'\x00\x00\x00\x00\x00\x00\x00\x0e'
+        default:pence     b'\x00\x00\x00\x00\x00\x00\xa2\xe6'
+    key b'm-001\x00\x012026-09-19'
+        default:          b''
+        default:payments  b'\x00\x00\x00\x00\x00\x00\x00\x0f'
+        default:pence     b'\x00\x00\x00\x00\x00\x00k\x8c'
+REFUSED  owner  write to the view: NotImplementedError: Mutations are not supported for materialized views
+
+== 6. a new payment arrives: how long until the view shows it?
+m-001 on 2026-12-17 in the view before: no row
+a payment of 42.00 at m-001 written to payments; the view showed it after 2.9 s: [{'payments': 1, 'pence': 4200}]
+five more payments, one at a time; delay until the view counted each: 6.9 s, 6.4 s, 7.1 s, 5.1 s, 4.0 s
+the six test payments deleted from payments; the view was back to no row after 7.4 s
+
+== 7. a materialized view as a second way in: the same payments keyed by merchant (created, used, deleted)
+    SELECT CAST(tx['merchant'] AS STRING) AS merchant, _key AS payment, TO_INT64(tx['amount']) AS pence
+    FROM `payments`
+    ORDER BY merchant, payment
+a second materialized view on payments, ch12_by_merchant: created in 72 s
+it holds all 53,924 payments 75 s after the create call
+its first row key: b'm-001\x00\x01card#1042#8202677852243'  (the merchant now leads the key)
+payments at m-007: 1,304 through the index, 1,304 by scanning payments
+payments at m-007, through the index           median    91.9 ms   p95   145.8 ms   (10 runs)
+payments at m-007, scanning all 53,924         median   899.0 ms   p95   933.0 ms   (10 runs)
+deleted ch12_by_merchant (the design keeps one materialized view)
+
+== 8. what exists now
+authorized view    fraud_view      on card_profile: row prefixes [''], families ['risk', 'vel']
+logical view       card_risk
+materialized view  merchant_daily
+card_profile
+payments
+weather-data

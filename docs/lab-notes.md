@@ -238,3 +238,63 @@ All writes go to card 0000 (not one of the 200) and a scratch table; both are re
   two requests. Count of one card 65 ms; totals by merchant over all 53,924 rows about 0.85 s. SQL is for the
   questions the key does not answer directly, not for the serving path.
 - The step on versions writes three scores for card 0000 into `card_profile` and deletes the row afterwards.
+
+## Chapter 12: views
+
+The recorded run used `bash labs/ch12/run.sh --fresh` (delete the three views, build them again). Without the
+flag the lab keeps what is there and says `already there`.
+
+- Creation times (owner): authorized view 0.7 s, logical view about 1 s, materialized view `merchant_daily` about
+  78 s for 53,924 source rows; it answered queries with complete totals as soon as the create call returned
+  (seen 6 s after it in a trial). It has 3,600 rows (40 merchants x 90 days).
+- The materialized view's day comes from the row key: `FORMAT_TIMESTAMP('%Y-%m-%d', TIMESTAMP_MILLIS(9999999999999
+  - CAST(SPLIT(CAST(_key AS STRING), '#')[OFFSET(2)] AS INT64)))`. No extra column was needed: no deviation from
+  docs/design.md.
+- **Grants for the fraud identity** (`rowkey-fraud`), none on the table or the project:
+  - `gcloud bigtable authorized-views add-iam-policy-binding fraud_view --instance rowkey-lab --table card_profile
+    --member serviceAccount:rowkey-fraud@<project>.iam.gserviceaccount.com --role roles/bigtable.user`
+  - `roles/bigtable.reader` on the logical view `card_risk`, with `set_iam_policy` from Python: gcloud 560.0.0 has
+    no IAM command for logical or materialized views (`gcloud bigtable logical-views` offers create, delete,
+    describe, list, update only).
+  - `gcloud bigtable instances add-iam-policy-binding rowkey-lab --member ... --role
+    projects/<project>/roles/rowKeySqlCaller` (one permission, `bigtable.instances.executeQuery`): without it no
+    SQL at all, even on a view the identity may read (spike finding).
+  - **The grants took 121 s to come into force** (both recorded runs: the lab polls every 5 s). The documentation
+    says up to two minutes; it was exactly that.
+  - These three bindings stay on the instance with the views. Deleting a view deletes its bindings.
+- The fraud identity signs in with a short-lived impersonated token held in an environment variable for one
+  command; it is never printed or stored.
+- As the fraud team, exact results:
+  - read the table: `PermissionDenied: Access denied. Missing IAM permission: bigtable.tables.readRows.`
+  - read through the view: only `risk` (and `vel`) cells of the row.
+  - write `risk` cells and AddToCell on `vel` through the view: allowed, also for a row that did not exist.
+  - write `profile:status` through the view, and DeleteAllFromRow through the view: `PermissionDenied: Cannot
+    mutate from projects/.../authorizedViews/fraud_view because the mutation contains cells outside the
+    Authorized View.` Deleting its own two families from the row (`DeleteAllFromFamily`) is allowed.
+  - **Here a batch DID fail row by row** (the thing chapter 9 could not show): two rows through the view, one
+    with a `profile` column: `1 failed entry from 2 attempted`, and the good row was written.
+  - SQL on the table: refused (`bigtable.tables.readRows`). SQL on `card_risk`: allowed. SQL on
+    `merchant_daily`, which it was not granted: `Missing IAM permission: bigtable.materializedViews.readRows.`
+- Logical view: read only, SQL only. A column it does not select is `Unrecognized name: profile`; the data API
+  does not know it at all (`NotFound: Not found: projects/.../tables/card_risk`). 19 cards have a score of 0.30
+  or more. A Python float parameter needs its type: `parameter_types={"floor": SqlType.Float64()}` (the error
+  otherwise: `Cannot infer type of float, must specify either FLOAT32 or FLOAT64 type manually.`).
+- Materialized view: totals equal the table's (53,924 payments, 132,158,142 pence). Q6 for one merchant from the
+  view about 55 to 64 ms; the same total worked out from `payments` about 0.9 to 1.2 s.
+  Through the data API (`client.get_materialized_view`) its row key is the GROUP BY columns joined by the bytes
+  `\x00\x01` (`b'm-001\x00\x012026-09-18'`), the family is `default`, the aggregates are 8-byte integers, and
+  there is one extra cell with an empty column name and an empty value. A write to it fails in the client:
+  `NotImplementedError: Mutations are not supported for materialized views`.
+- **Catch-up delay, measured by polling every 0.5 s:** a new payment showed in the view after 2.9 s; five more,
+  one at a time: 6.9, 6.4, 7.1, 5.1, 4.0 s (an earlier trial: 4.6 s, then 1.8 to 6.8 s). Deleting the six test
+  payments: the view dropped the row again after 7.4 s (2.3 s in the trial). Say "a few seconds, under ten here",
+  not a fixed figure.
+- **A second materialized view on the same table was accepted** on the free trial instance: the research note
+  "1 continuous materialized view per table" did not hold on 2026-12-17. The lab uses it to show the second use
+  of a materialized view, the same payments keyed by merchant (`ORDER BY merchant, payment`, no GROUP BY):
+  created in 72 s (32 s in a trial), row key `b'm-001\x00\x01card#1042#8202677852243'`; the 1,304 payments at
+  m-007 in about 90 to 120 ms through it against 0.9 to 1.2 s scanning `payments`. The lab deletes it again.
+  Re-check the limit in the documentation before the chapter states one.
+- `cbt ls` lists tables only: the materialized view does not appear in it (use `gcloud bigtable
+  materialized-views list` or the admin client), although it counts towards the instance's table limit.
+- Listing authorized views returns names only; ask for the FULL view of one to see its prefixes and families.

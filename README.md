@@ -41,3 +41,4 @@ From the repository root, for example: `bash labs/ch03/run.sh 2>&1 | tee my-ch03
 | 9 | `labs/ch09` | Single writes, batches, conditional writes, read-modify-write, counters (Q4), timestamps, deletes |
 | 10 | `labs/ch10` | Point reads, prefix and range scans, reverse scans, filters and what they cost, paging |
 | 11 | `labs/ch11` | GoogleSQL through `execute_query`: maps, casts, key filters, versions, aggregates, what is refused, parameters |
+| 12 | `labs/ch12` | An authorized view used as the fraud team, a logical view, a continuous materialized view and how fast it catches up |
