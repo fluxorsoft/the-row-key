@@ -1,0 +1,21 @@
+
+== 1. the setting before
+now: auditConfigs now []
+
+== 2. switch on DATA_WRITE for bigtableadmin.googleapis.com (nothing else in the policy changes)
+add: auditConfigs now [{"service": "bigtableadmin.googleapis.com", "auditLogConfigs": [{"logType": "DATA_WRITE"}]}]
+ERROR: (gcloud.projects.set-iam-policy) INVALID_ARGUMENT: Service bigtableadmin.googleapis.com does not exist or does not support service level configuration of Google Cloud audit logging.
+(waiting 90 s for the setting to take effect)
+
+== 3. a throwaway table, two rows, one bulk delete by prefix
+DropRowRange sent: prefix a#
+(waiting 60 s for the log entry)
+
+== 4. the Data Access log: DropRowRange entries since the delete
+
+== 5. switch the setting off again and delete the table
+remove: auditConfigs now []
+Updated IAM policy for project [your-project-id].
+policy set
+deleted audit_test
+after: auditConfigs now []

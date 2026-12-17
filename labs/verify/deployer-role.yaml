@@ -1,0 +1,38 @@
+title: Row Key schema deployer
+description: Changes Bigtable schema objects. Holds no data read or write permission.
+stage: GA
+includedPermissions:
+- bigtable.instances.get
+- bigtable.clusters.get
+- bigtable.clusters.list
+- bigtable.tables.create
+- bigtable.tables.update
+- bigtable.tables.delete
+- bigtable.tables.undelete
+- bigtable.tables.get
+- bigtable.tables.list
+- bigtable.appProfiles.create
+- bigtable.appProfiles.update
+- bigtable.appProfiles.delete
+- bigtable.appProfiles.get
+- bigtable.appProfiles.list
+- bigtable.authorizedViews.create
+- bigtable.authorizedViews.update
+- bigtable.authorizedViews.delete
+- bigtable.authorizedViews.get
+- bigtable.authorizedViews.list
+- bigtable.logicalViews.create
+- bigtable.logicalViews.update
+- bigtable.logicalViews.delete
+- bigtable.logicalViews.get
+- bigtable.logicalViews.list
+- bigtable.materializedViews.create
+- bigtable.materializedViews.update
+- bigtable.materializedViews.delete
+- bigtable.materializedViews.get
+- bigtable.materializedViews.list
+- bigtable.schemaBundles.create
+- bigtable.schemaBundles.update
+- bigtable.schemaBundles.delete
+- bigtable.schemaBundles.get
+- bigtable.schemaBundles.list

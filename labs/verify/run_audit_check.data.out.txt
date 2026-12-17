@@ -1,0 +1,24 @@
+
+== 1. the setting before
+now: auditConfigs now []
+
+== 2. switch on DATA_WRITE for bigtable.googleapis.com (nothing else in the policy changes)
+add: auditConfigs now [{"service": "bigtable.googleapis.com", "auditLogConfigs": [{"logType": "DATA_WRITE"}]}]
+Updated IAM policy for project [your-project-id].
+policy set
+(waiting 90 s for the setting to take effect)
+
+== 3. a throwaway table, two rows, one bulk delete by prefix
+DropRowRange sent: prefix a#
+(waiting 60 s for the log entry)
+
+== 4. the Data Access log: every Bigtable entry since the delete (service, method, resource, permission)
+bigtableadmin.googleapis.com	google.bigtable.admin.v2.BigtableTableAdmin.DropRowRange	audit_test	bigtable.tables.mutateRows
+bigtableadmin.googleapis.com	google.bigtable.admin.v2.BigtableTableAdmin.DropRowRange	audit_test	bigtable.tables.mutateRows
+
+== 5. switch the setting off again and delete the table
+remove: auditConfigs now []
+Updated IAM policy for project [your-project-id].
+policy set
+deleted audit_test
+after: auditConfigs []

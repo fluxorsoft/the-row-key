@@ -1,0 +1,51 @@
+
+== 1. the set-up commands of 16.3 and 16.4, exactly as printed, with throwaway names
+Created service account [rowkey-check].
+projects/your-project-id/roles/rowKeyCheck	GA
+binding added: projects/your-project-id/roles/rowKeyCheck on rowkey-lab
+binding removed
+role deleted
+deleted service account [rowkey-check@your-project-id.iam.gserviceaccount.com]
+
+== 2. limit 2: the fraud identity (user on the authorized view only) tries a bulk delete on the table
+(the prefix matches no row, so nothing would be lost if it were allowed)
+REFUSED  droprange card_profile card#none#: PermissionDenied: 403 Access denied. Missing IAM permission: bigtable.tables.mutateRows.
+
+== 3. a condition on table names: the deployer role, only for tables whose names begin cards_
+binding added with condition: cards-tables-only
+(waiting 130 s for the IAM change to take effect)
+ALLOWED  create cards_test: created cards_test
+REFUSED  create other_test: PermissionDenied: 403 Access denied. Missing IAM permission: bigtable.tables.create.
+REFUSED  list : PermissionDenied: 403 Access denied. Missing IAM permission: bigtable.tables.list.
+
+== 4. the same with the Instance clause added
+binding replaced with condition: cards-tables-and-instance
+(waiting 130 s for the IAM change to take effect)
+ALLOWED  create cards_test2: created cards_test2
+REFUSED  create other_test2: PermissionDenied: 403 Access denied. Missing IAM permission: bigtable.tables.create.
+ALLOWED  list : tables: card_profile, cards_test, cards_test2, ch13_gc, payments, weather-data
+binding removed
+deleted cards_test
+deleted cards_test2
+
+== 5. the audit filter of 16.8: schema changes in the last day NOT made by the deployer (who made them: masked)
+     61 DeleteTable
+     47 CreateTable
+     19 SetIamPolicy
+     14 CreateMaterializedView
+     11 UpdateTable
+     11 ModifyColumnFamilies
+      8 DeleteMaterializedView
+      6 CreateLogicalView
+      6 CreateAuthorizedView
+      4 DeleteAppProfile
+      3 CreateAppProfile
+      2 ImportSampleTable
+-- and the deployer's own changes, which the filter leaves out:
+      5 CreateTable
+      3 ModifyColumnFamilies
+      2 UpdateTable
+      1 DeleteTable
+      1 CreateMaterializedView
+      1 CreateLogicalView
+      1 CreateAuthorizedView
