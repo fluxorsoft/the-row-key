@@ -42,3 +42,7 @@ From the repository root, for example: `bash labs/ch03/run.sh 2>&1 | tee my-ch03
 | 10 | `labs/ch10` | Point reads, prefix and range scans, reverse scans, filters and what they cost, paging |
 | 11 | `labs/ch11` | GoogleSQL through `execute_query`: maps, casts, key filters, versions, aggregates, what is refused, parameters |
 | 12 | `labs/ch12` | An authorized view used as the fraud team, a logical view, a continuous materialized view and how fast it catches up |
+| 13 | `labs/ch13` | Garbage-collection rules, what a read returns before they are applied, a rule changed afterwards, erasing one card |
+
+After the chapter 13 lab the instance holds the tables `payments` and `card_profile`, the views `fraud_view`,
+`card_risk` and `merchant_daily`, and the small table `ch13_gc` (see `labs/ch13/later.sh`).

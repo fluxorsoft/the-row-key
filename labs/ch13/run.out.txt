@@ -1,0 +1,82 @@
+
+== 1. the rules of the design, as Bigtable holds them
+    payments.tx            keep 1 version(s)
+    card_profile.profile   keep 1 version(s)
+    card_profile.risk      (keep 5 version(s) OR keep 90 day(s))
+    card_profile.vel       keep 1 day(s)
+
+== 2. a table with one family for each kind of rule (Python), and the same rules read with cbt
+created ch13_gc: True
+    a  keep 1 hour(s)
+    i  (keep 2 version(s) AND keep 1 hour(s))
+    k  keep everything
+    u  (keep 2 version(s) OR keep 1 hour(s))
+    v  keep 2 version(s)
+Family Name	GC Policy				Value Type
+-----------	---------				----------
+a		age() > 1h				{}
+i		(versions() > 2 && age() > 1h)		{}
+k		<never>					{}
+u		(versions() > 2 || age() > 1h)		{}
+v		versions() > 2				{}
+
+== 3. six cells in every family, three of them already older than an hour
+written to each of the 5 families, 6 cells:
+    column score:  4 versions, timestamped now, 10 minutes ago, 20 minutes ago, 2 hours ago
+    column reason: 2 versions, timestamped 2 hours ago and 3 hours ago
+three of the six are older than an hour the moment they arrive: a late write is judged by its timestamp, not by when it came.
+
+== 4. read straight away: what comes back, what the rule would keep, and a read filter that matches the rule
+read 0 h 0 min after the cells were written
+    family  rule                                       returned  rule keeps  with the read filter
+    a       keep 1 hour(s)                                    6           3                     3
+    i       (keep 2 version(s) AND keep 1 hour(s))            6           5        5 (some twice)
+    k       keep everything                                   6           6                     6
+    u       (keep 2 version(s) OR keep 1 hour(s))             6           2                     2
+    v       keep 2 version(s)                                 6           4                     4
+cells older than an hour still served from family a (keep 1 hour): ['reason @ 2 h', 'reason @ 3 h', 'score @ 2 h']
+
+== 5. change a rule on a family that already holds data (with Python, then with cbt)
+family k: keep everything -> keep 1 version(s)  (one call, no warning, no confirmation)
+read straight after the change: 6 cells still returned from k
+the new rule covers the cells written BEFORE it: 4 of the 6 may now be removed at the next compaction.
+Nothing in the answer says when that will be.
+Family Name	GC Policy				Value Type
+-----------	---------				----------
+a		age() > 1h				{}
+i		(versions() > 2 && age() > 1h)		{}
+k		versions() > 1				{}
+u		(versions() > 2 || age() > 1h)		{}
+v		(versions() > 1 || age() > 30m)		{}
+read 0 h 0 min after the cells were written
+    family  rule                                       returned  rule keeps  with the read filter
+    a       keep 1 hour(s)                                    6           3                     3
+    i       (keep 2 version(s) AND keep 1 hour(s))            6           5        5 (some twice)
+    k       keep 1 version(s)                                 6           2                     2
+    u       (keep 2 version(s) OR keep 1 hour(s))             6           2                     2
+    v       (keep 1 version(s) OR keep 30 minute(s))          6           1                     1
+cells older than an hour still served from family a (keep 1 hour): ['reason @ 2 h', 'reason @ 3 h', 'score @ 2 h']
+
+== 6. erasing a customer: card 0000 is created with 278 payments, a profile, a score and a counter
+card 0000 created: 278 payments, a profile row with a risk score and a counter
+    payments rows                            278
+    card_profile cells                         3
+    fraud_view cells                           2
+    card_risk rows                             1
+    payments counted in merchant_daily    54,202
+
+== 7. erase card 0000 from both tables, and see what follows by itself
+payments: drop_row_range(prefix card#0000#) took 0.80 s
+card_profile: the row card#0000 deleted (all three families)
+merchant_daily: back to the bank's own 53,924 payments 4 s later, by itself
+    payments rows                              0
+    card_profile cells                         0
+    fraud_view cells                           0
+    card_risk rows                             0
+    payments counted in merchant_daily    53,924
+
+== 8. what is left at the end
+card_profile
+ch13_gc
+payments
+weather-data

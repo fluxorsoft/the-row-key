@@ -72,8 +72,11 @@ def describe_gc(rule: adm.GcRule) -> str:
     if kind == "max_num_versions":
         return f"keep {rule.max_num_versions} version(s)"
     if kind == "max_age":
-        days = rule.max_age.total_seconds() / 86400
-        return f"keep {days:g} day(s)"
+        seconds = rule.max_age.total_seconds()
+        for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60)):
+            if seconds >= size:
+                return f"keep {seconds / size:g} {unit}(s)"
+        return f"keep {seconds:g} second(s)"
     if kind == "union":
         return "(" + " OR ".join(describe_gc(r) for r in rule.union.rules) + ")"
     if kind == "intersection":

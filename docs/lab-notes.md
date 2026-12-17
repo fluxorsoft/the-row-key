@@ -146,7 +146,8 @@ All writes go to card 0000 (not one of the 200) and a scratch table; both are re
   (`Error in field 'Entry list' : Error in element #2 : Row keys must be no greater than 4096 bytes in length`),
   for a SetCell on an aggregate family (`Column family type mismatch`) and for a timestamp that is not a whole
   millisecond. No way was found to make ONE entry fail on a healthy one-node instance: per-entry failures come
-  from the serving side (a tablet that is moving, a deadline), not from a mistake in the request. The chapter
+  from the serving side (a tablet that is moving, a deadline), not from a mistake in the request. Chapter 12 does
+  show one: a batch through an authorized view with one row outside the view fails for that row only. The chapter
   should say: the error type lists entries because rows are applied one by one, but validate before you send,
   because a schema mistake costs the whole request.
 - Conditional write (`check_and_mutate_row`): first caller `True`, second `False`; about 22 ms. The row then showed
@@ -298,3 +299,47 @@ flag the lab keeps what is there and says `already there`.
 - `cbt ls` lists tables only: the materialized view does not appear in it (use `gcloud bigtable
   materialized-views list` or the admin client), although it counts towards the instance's table limit.
 - Listing authorized views returns names only; ask for the FULL view of one to see its prefixes and families.
+
+## Chapter 13: garbage collection and the data lifecycle
+
+- The four kinds of rule, set from Python and read with `cbt ls`: `versions() > 2`, `age() > 1h`,
+  `(versions() > 2 || age() > 1h)` (union), `(versions() > 2 && age() > 1h)` (intersection), `<never>`.
+  `cbt setgcpolicy ch13_gc v "maxversions=1 or maxage=30m"` changes one. gcloud has no command for families.
+- **Expired data is served until a compaction.** Six cells written to each family (column score: now, 10 and 20
+  minutes old, 2 hours old; column reason: 2 and 3 hours old). Read straight away, every family returned all
+  six. What each rule would keep: versions 4, age 3, union 2, intersection 5, no rule 6. Three cells were older
+  than the one-hour limit when they were written and were still served: age is judged by the cell's timestamp,
+  so a backfill of old data into a family with an age rule is eligible for removal on arrival.
+- **A read filter that matches the rule hides them**: versions -> `CellsColumnLimitFilter(n)`; age ->
+  `TimestampRangeFilter(start=now - age)`; union -> a chain of the two; intersection -> `RowFilterUnion` (an
+  interleave) of the two. The filtered reads returned exactly the counts above. With the interleave a cell that
+  passes both filters comes back TWICE: the lab counts distinct cells and prints `(some twice)`.
+- Versions are counted per column, not per family (the lab's own first version of the arithmetic got this wrong).
+- **Retroactive.** Family `k` changed from no rule to keep 1 version: one call, no warning, no confirmation; the
+  rule covers the cells written before it (4 of 6 now removable) and the read straight after still returned 6.
+  NOT shown: the moment the cells really go, and that a rule put back in time saves them. Both are documented
+  behaviour only; the lab could not make a compaction happen.
+- `labs/ch13/later.sh` re-reads `ch13_gc` with no filter. `later.out.txt` is its output a minute after the lab:
+  nothing removed yet. **To do for the chapter:** run it again after a day and after a week and record when the
+  counts drop. Running `run.sh` again recreates the table and restarts that clock.
+- Cell-level expiry and tiered storage were not run: tiered storage is Preview and was left off on purpose.
+  Cloud Monitoring does show an `ssd+infrequent_access` storage series on the instance (chapter 7).
+- **Erasing one card.** Card 0000 was given 278 payments, a profile row, a risk score and a counter; the
+  materialized view counted 54,202 payments. `drop_row_range(prefix card#0000#)` on `payments` took about 0.8 to
+  1.0 s and was accepted on a table that has a continuous materialized view; the profile row went with
+  `DeleteAllFromRow`. Afterwards: 0 payment rows, 0 profile cells, nothing through `fraud_view` or `card_risk`,
+  and `merchant_daily` was back to 53,924 by itself 4 to 5 s later. Two tables means two deletes: nothing ties
+  them together, so the erasure job must know every table that holds the card.
+- What remains and could not be shown here: the bytes stay on disk until a compaction; backups, exports and
+  change stream consumers keep their own copies (none exist on this instance).
+
+## Left on the instance, and why
+
+Tables `payments` (53,924 rows) and `card_profile` (200 rows), materialized view `merchant_daily`, authorized
+view `fraud_view`, logical view `card_risk`: the design, used by later chapters. With them:
+
+- table `ch13_gc` (2 rows, a few bytes): kept so that `labs/ch13/later.sh` can show when garbage collection
+  really removes the cells. Delete it with `cbt deletetable ch13_gc` once that is recorded.
+- three IAM bindings for `rowkey-fraud`: user on `fraud_view`, reader on `card_risk`, the custom role
+  `rowKeySqlCaller` on the instance. Chapter 23 uses them.
+- the sample table `weather-data`, untouched.
