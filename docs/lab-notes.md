@@ -29,3 +29,49 @@ each other; they are not what an application next to the instance would see.
   accepted; a 10 MB value accepted in one write.
 - `cbt ls <table>` prints a family with no rule as `<never>`.
 - Limits NOT tried (they need gigabytes): 100 MB per cell, 256 MB per row, about 100 families per table.
+
+## Chapter 5: row key design
+
+- Sorted order is byte order: `Card#1042` (capital C) first, `card#10` before `card#9`, `card-1042` after every
+  `card#...` (`-` is 0x2d, `#` is 0x23).
+- **Where the writes land** (worked out from the keys: 53,291 stored payments cut into 10 equal ranges, then the
+  last day's 633 payments): time first 100% in the last range; card first with reversed time 9 to 11% in each;
+  salted time (8 buckets) lands in 7 of the 10 ranges, busiest 23%; hashed 8 to 12%.
+- **The hotspot could not be made visible on the free instance.** Both tables took the same burst (53,924 rows in
+  time order, batches of 2,000): about 3,900 to 6,900 rows a second for either key, no difference between them.
+  Reasons, all observed: the table is a few megabytes, so it is ONE tablet on ONE node (`sample_row_keys` returns a
+  single entry, the end of the table); with one tablet every key lands in the same place whatever its design.
+  `gcloud bigtable hot-tablets list` printed `Listed 0 items.` straight after the burst, two minutes later, and in
+  a separate trial after five bursts in a row polled for five minutes. Cloud Monitoring showed the node's CPU at
+  about 4% at the peak of that trial (1% idle): far too little for the tool to call a tablet hot.
+  The chapter should show the computed landing table as the evidence and say plainly that a real hotspot needs a
+  table big enough to have split (gigabytes) and several nodes.
+- `sample_row_keys` on a new small table returns one sample: key empty (the end), `offset_bytes` 805,306,368. The
+  offset is an estimate, not the size of the data (the table held a few megabytes).
+- Latest 5 payments of card 1042: 5 rows read of the card's 278 with the reversed-time key. With the time-first
+  key there is no prefix for a card: the lab read all 53,924 rows to find them.
+- The Python client's `ReadRowsQuery` has no option for a reverse scan (see chapter 10).
+
+## Chapter 6: modelling the card activity store
+
+- Loaded: 200 cards, 40 merchants, 53,924 payments (2026-09-18 to 2026-12-16), 377,468 cells in `payments`; 200
+  rows in `card_profile`. Load speed with `bulk_mutate_rows`, 2,000 rows a request, one thread: about 3,600 to
+  4,100 rows a second (about 14 seconds). Loading again changes nothing: each cell carries the payment's own time
+  as its timestamp, so a second load overwrites the same versions.
+- `card_profile` cells are written with today's midnight (UTC) as the timestamp: the `risk` family removes cells
+  older than 90 days, so a fixed date in the generator would make the rows disappear for a later reader.
+- The `vel` family is created here (SUM aggregate, keep 1 day) and left empty; chapter 9 fills it.
+- `cbt ls card_profile` shows the union rule as `(versions() > 5 || age() > 90d)` and the aggregate family's type.
+- **Tall against wide, the honest result: at this size the latency does not separate them.** An empty round trip
+  from the laptop is about 20 ms and every question lands within a few milliseconds of it (see run.out.txt for
+  the run's exact figures). The wide design reads fewer cells for the same answer (270 against 1,890 for one
+  card's 90 days) and was the faster of the two on the long scan, by roughly 10 ms.
+  Latencies moved by 10 to 15 ms between runs minutes apart (network), which is why the lab measures the calls in
+  turn. The reasons the tall design wins are not speed: one field of one payment can be changed with one small
+  write (wide: read the packed value, change it, write it all back); column filters and SQL can see the fields
+  (wide: they are inside one value); the materialized view of chapter 12 needs `merchant` and `amount` as
+  columns; a busy card cannot grow a row without limit.
+- Wide design used for the comparison: row `card#<card>#<99999999 - yyyymmdd>`, one column per payment named by
+  the reversed millisecond of the day, the value `amount|currency|merchant|mcc|channel|country|status`. 16,333
+  rows for the same 53,924 payments.
+- Q3 with a reversed-time key: the range runs backwards, from just after the END of the period to its START.

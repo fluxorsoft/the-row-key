@@ -1,0 +1,71 @@
+
+== 1. the tables of the design, and a rival design to measure against
+payments: already there
+card_profile: already there
+ch06_wide: created (the rival design, deleted at the end)
+Family Name	GC Policy		Value Type
+-----------	---------		----------
+tx		versions() > 1		{}
+Family Name	GC Policy				Value Type
+-----------	---------				----------
+profile		versions() > 1				{}
+risk		(versions() > 5 || age() > 90d)		{}
+vel		age() > 1d				{"aggregateType":{"inputType":{"int64Type":{"encoding":{"bigEndianBytes":{}}}}, "sum":{}}}
+
+== 2. load the bank: 200 cards, 90 days of payments, the same rows in both designs
+generated: 200 cards, 40 merchants, 53,924 payments, 2026-09-18 to 2026-12-16
+payments (tall): 53,924 rows, 377,468 cells in 13.2 s (4,098 rows a second)
+ch06_wide (wide) : 16,333 rows, 53,924 cells in 3.2 s (5,042 rows a second)
+card_profile   : 200 rows, 1,400 cells in 0.1 s (2,259 rows a second)
+
+== 3. what one card looks like in each table
+payments, the newest row of card 1042:
+    card#1042#8202544563173
+        tx:amount    377
+        tx:channel   online
+        tx:country   GB
+        tx:currency  GBP
+        tx:mcc       5732
+        tx:merchant  m-007
+        tx:status    declined
+ch06_wide, the newest row of card 1042 (the same day):
+    card#1042#79738783
+        tx:10163173  377|GBP|m-007|5732|online|GB|declined
+        tx:65079050  1111|GBP|m-007|5732|contactless|GB|approved
+card_profile:
+    card#1042
+        profile:limit    2500000
+        profile:opened   2022-11-14
+        profile:segment  business
+        profile:status   active
+        risk:model       fraud-v3
+        risk:reason      none
+        risk:score       0.24
+rows: payments 53,924, ch06_wide 16,333, card_profile 200
+
+== 4. the bank's questions, measured on both designs
+measured from a laptop, the network to the instance included; a different card on every run;
+the calls take turns (100 rounds), so a slow moment on the network hits them all alike
+an empty round trip (a row that is not there)  median    17.9 ms   p95    32.8 ms   (100 runs)
+Q1 store one payment            tall           median    23.2 ms   p95    34.7 ms   (100 runs)
+Q1 store one payment            wide           median    21.5 ms   p95    32.3 ms   (100 runs)
+Q2 latest 10 payments           tall           median    22.4 ms   p95    35.9 ms   (100 runs)  10 rows, 70 cells
+Q2 latest 10 payments           wide           median    21.7 ms   p95    36.5 ms   (100 runs)  10 rows, about 43 cells read to keep 10
+Q3 one card, November           tall           median    26.2 ms   p95    57.6 ms   (100 runs)  about 94 rows, 658 cells
+Q3 one card, November           wide           median    23.2 ms   p95    37.9 ms   (100 runs)  about 28 rows, 97 cells
+   one card, all 90 days        tall           median    35.0 ms   p95    56.6 ms   (100 runs)  about 270 rows, 1,890 cells
+   one card, all 90 days        wide           median    24.7 ms   p95    57.9 ms   (100 runs)  about 82 rows, 270 cells
+Q5 risk profile (point read)                   median    21.3 ms   p95    45.8 ms   (100 runs)  1 row, 7 cells
+check, card 1042 in November: tall 94 payments, wide 94 payments in 25 rows
+
+== 5. a payment is reversed: change one field of one payment
+tall: one small write to one cell:   card#3141#8202555128859  tx:status = b'approved'  (7 bytes or so)
+wide: read the value, change it in the application, write all of it back:
+      card#3141#79738783  tx:20728859 = b'3198|GBP|m-018|5732|contactless|DE|approved'  (43 bytes)
+wide: 'only declined payments' or 'only merchant m-007' cannot be a column filter: the fields are inside the value.
+
+== 6. delete the rival; payments and card_profile stay, loaded
+deleted ch06_wide: True
+card_profile
+payments
+weather-data
