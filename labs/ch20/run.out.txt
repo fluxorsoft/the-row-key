@@ -1,0 +1,98 @@
+
+== 1. the instance's health, the last 6 hours (rowkey-lab): CPU, storage, latency, errors, sizes, query stats
+rowkey-lab, the last 6 hours (each figure is the largest one-minute value unless it says otherwise):
+  cluster/cpu_load                102.8%   (keep under 70% for one cluster)
+  cluster/cpu_load_hottest_node   102.8%   (keep under 90%)
+  cluster/storage_utilization      0.04%   (of what the nodes may hold; keep under 70%)
+  disk/bytes_used                   226.1 MB
+  server/latencies CheckAndMutateRow  p50     1.7 ms  p99    11.8 ms  (177 requests)
+  server/latencies ExecuteQuery       p50     6.5 ms  p99  1533.8 ms  (979 requests)
+  server/latencies GenerateInitialChangeStreamPartitions p50    27.5 ms  p99    64.5 ms  (3 requests)
+  server/latencies MutateRow          p50     1.9 ms  p99    17.7 ms  (5,759 requests)
+  server/latencies MutateRows         p50     7.5 ms  p99   133.4 ms  (11,159 requests)
+  server/latencies PingAndWarm        p50     4.6 ms  p99    22.1 ms  (646 requests)
+  server/latencies PrepareQuery       p50     3.8 ms  p99   117.2 ms  (1,013 requests)
+  server/latencies ReadChangeStream   p50    80.0 ms  p99  5972.2 ms  (50 requests)
+  server/latencies ReadModifyWriteRow p50    16.0 ms  p99    39.4 ms  (6 requests)
+  server/latencies ReadRows           p50    24.9 ms  p99  3686.3 ms  (57,157 requests)
+  server/latencies SampleRowKeys      p50    18.0 ms  p99    39.4 ms  (19 requests)
+  server/error_count by code     already_exists 15, cancelled 69, deadline_exceeded 8, failed_precondition 14, invalid_argument 58, not_found 193, permission_denied 118, unimplemented 4
+  table/bytes_used card_profile         0.0 MB
+  table/bytes_used ch13_gc              0.0 MB
+  table/bytes_used ch20_bulk          163.4 MB
+  table/bytes_used ch22_restored        0.0 MB
+  table/bytes_used ch22_undelete        0.0 MB
+  table/bytes_used ch31_restored        0.0 MB
+  table/bytes_used payments             7.6 MB
+  table/bytes_used weather-data        55.0 MB
+  materialized_view/max_delay    66 s
+query stats (query_type/*): rows the server scanned against rows it returned, by kind of request
+  ReadRows           QUERY_TYPE_BULK_READ   scanned    773,314  returned    773,314
+  ReadRows           QUERY_TYPE_OTHER_READ  scanned  4,224,379  returned  4,223,054
+  ReadRows           QUERY_TYPE_POINT_READ  scanned      5,320  returned      5,283
+  CheckAndMutateRow  QUERY_TYPE_READ_WRITE  scanned        175  returned          0
+  ReadModifyWriteRow QUERY_TYPE_READ_WRITE  scanned          6  returned          6
+  ReadRows           QUERY_TYPE_REVERSE_SCAN scanned     31,136  returned     31,136
+  ReadRows           QUERY_TYPE_SHORT_SCAN  scanned     26,486  returned     25,481
+  ReadRows           QUERY_TYPE_SPARSE_READ scanned 1,994,822,433  returned     38,435
+
+== 2. request stats: what one read made the server do (rows and cells seen against returned)
+  one card, prefix scan            rows seen     278 returned    278; cells seen    1,946 returned   1,946; server   19.0 ms
+  whole table, status = declined   rows seen  54,218 returned  2,121; cells seen   53,924 returned   2,121; server   98.6 ms
+  one card, status = declined      rows seen     278 returned     16; cells seen      278 returned      16; server    1.7 ms
+
+== 3. replication metrics of the chapter 19 instance, read after it was deleted
+rowkey-repl (deleted since; Cloud Monitoring keeps its metrics for six weeks), the last 24 hours:
+  replication/latency rowkey-repl-lon -> rowkey-repl-bel: p50 1,513 ms, p99 9,578 ms
+  replication/latency rowkey-repl-bel -> rowkey-repl-lon: p50 1,554 ms, p99 6,448 ms
+  replication/max_delay rowkey-repl-lon -> rowkey-repl-bel: largest 172.0 s
+  replication/max_delay rowkey-repl-bel -> rowkey-repl-lon: largest 52.0 s
+  server/multi_cluster_failovers_count: any 0, batch 0, bel-only 0, boost 0, default 0, lon-only 0
+  server/data_boost/spu_usage boost: 5 SPU-seconds
+  cluster/cpu_load rowkey-repl-bel: largest 14.7%
+  cluster/cpu_load rowkey-repl-lon: largest 18.6%
+  cluster CPU by app profile and method (largest one-minute share), the top 8:
+    rowkey-repl-lon  lon-only   ReadRows              19.9%
+    rowkey-repl-bel  batch      ReadRows              13.5%
+    rowkey-repl-bel  <system>   <system>               1.6%
+    rowkey-repl-lon  <system>   <system>               1.1%
+    rowkey-repl-bel  bel-only   ReadRows               0.1%
+    rowkey-repl-bel  any        ReadRows               0.1%
+    rowkey-repl-bel  any        MutateRow              0.1%
+    rowkey-repl-lon  lon-only   MutateRows             0.1%
+
+== 4. client-side metrics: latency as the application saw it, retries, connection errors
+what the Python client itself reported (client/*, exported by the library), the last 6 hours, rowkey-lab:
+  operation_latencies CheckAndMutateRow  python-bigtable/2.52.0-data p50    15.4 ms  p99    58.8 ms
+  operation_latencies MutateRow          python-bigtable/2.52.0-data p50    34.9 ms  p99   221.0 ms
+  operation_latencies MutateRows         python-bigtable/2.52.0-data p50  1708.1 ms  p99  6111.5 ms
+  operation_latencies ReadModifyWriteRow python-bigtable/2.52.0-data p50    65.0 ms  p99   494.0 ms
+  operation_latencies ReadRows           python-bigtable/2.52.0-data p50   361.0 ms  p99  3738.5 ms
+  operation_latencies SampleRowKeys      python-bigtable/2.52.0-data p50   375.0 ms  p99   788.0 ms
+  attempt_latencies   CheckAndMutateRow  python-bigtable/2.52.0-data p50    15.3 ms  p99    58.8 ms
+  attempt_latencies   MutateRow          python-bigtable/2.52.0-data p50    34.6 ms  p99   220.5 ms
+  attempt_latencies   MutateRows         python-bigtable/2.52.0-data p50  1699.0 ms  p99  5991.1 ms
+  attempt_latencies   ReadModifyWriteRow python-bigtable/2.52.0-data p50    50.0 ms  p99   494.0 ms
+  attempt_latencies   ReadRows           python-bigtable/2.52.0-data p50   360.6 ms  p99  3738.8 ms
+  attempt_latencies   SampleRowKeys      python-bigtable/2.52.0-data p50   362.5 ms  p99   785.7 ms
+  retry_count ReadRows DEADLINE_EXCEEDED: 13
+  connectivity_error_count: 8
+  clients that reported in this window: go-bigtable/1.36.0, java-bigtable/2.82.0, python-bigtable/2.52.0-data (cbt is go-bigtable)
+
+== 5. a table big enough to split: about 1.5 GB of 1 KB rows (the hot tablets tool and Key Visualizer need 1 GB or more)
+ch20_bulk: already there (0.16 GB on disk by table/bytes_used); not loaded again (BULK_RELOAD=1 to do it)
+
+== 6. a hotspot made on purpose, then the hot tablets tool
+ch20_bulk has 19 tablet(s) by sample_row_keys
+9,404 scans of the key range 00 to 08 (a thirty-second of the table, about 46,000 rows), 300 s
+hottest node CPU, minute by minute: 100%
+hot tablets listed: 0
+
+== 7. Key Visualizer
+Key Visualizer has no API: it is a page in the console (Bigtable > Key Visualizer). It draws a scan only for
+a table that has crossed its thresholds; see docs/lab-notes.md (chapter 20) for what it showed and when.
+
+== 8. an alert worth having: cluster CPU over 70% for five minutes (created, shown, deleted)
+created alert policy: rowkey-lab CPU over 70% (chapter 20)
+  condition: cluster CPU above 70% for 5 minutes; threshold 0.7 for 300 s; enabled True; notification channels: 0 (none: add yours)
+deleted it; policies of this lab left: 0

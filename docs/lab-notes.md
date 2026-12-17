@@ -378,7 +378,9 @@ each node for at least one hour, so a session is planned to fit in one hour.
   work at 70% CPU; 5.38 TB after 7 years -> 1.54 nodes for storage; one cluster of 4 SSD nodes. The per-node
   figures used (14,000 rows a second read or write, 5 TB SSD a node) are written in the script as documented
   figures to re-check: the documentation pages could not be read from this machine on the day.
-- Enterprise Plus and the in-memory tier: not set on this instance (see chapter 21).
+- Enterprise Plus and the in-memory tier: not shown. No Enterprise Plus instance was created in any Part 5
+  session (the chapter 21 instance was Enterprise, to keep within the spend cap), so there is nothing measured to
+  describe; the chapter takes them from the documentation.
 
 ## Chapter 29: Bigtable for Cassandra users
 
@@ -677,3 +679,121 @@ run ends with the listing that proves it (`labs/ch31/teardown.sh` does the same 
   (and protection) again, from the schema workflow of Part 4, before the table takes writes.
 - Not run on the free instance (one cluster, no replication): a lost cluster and failover (chapter 19's paid
   session), and a hotspot (chapter 21). The chapter's bad day has three drills here, not five.
+
+## Chapter 21: performance and load testing
+
+- **The laptop is not a load generator.** A calibration from the laptop against the free instance reached about
+  9,900 writes and 25,700 reads a second while the node sat at 10 to 16% CPU: the laptop's upload link was the
+  limit, not Bigtable. So the load runs on a small VM next to the instance.
+- **The VM design** (`labs/ch21/loadgen.sh`): e2-standard-4 Spot in europe-west2-b, no public address, no SSH, no
+  NAT, no firewall rule; a temporary network `rowkey-net` and subnet 10.91.0.0/24 with private Google access; its
+  own service account with objectAdmin on a temporary bucket and bigtable.user on the paid instance only (nothing
+  on the project). The startup script installs the client from wheels in the bucket (unzipped with Python's
+  zipfile: no pip, no internet) and runs `vm_agent.py`, which takes commands from the bucket and writes results
+  back. Everything is removed by the teardown.
+- **The first paid run was stopped** (18:55 to 19:00): the VM's first reads failed with `PermissionDenied ...
+  bigtable.tables.readRows` because the new instance-level grant was not yet in force (chapter 12 measured about
+  two minutes). The run now waits until a probe read succeeds: it took 54 s after the VM was ready.
+- **Instance `rowkey-perf`** (one node, SSD, europe-west2-b, CMEK), table `load` pre-split in 16, about 1.5
+  million rows. Recorded run 19:03 to 19:40 UTC; scaled to 3 nodes at 19:18.
+- **One node** (VM: 4 processes x 16 threads, batches of 100): writes 14,642 rows a second (median 407 ms, p95 756
+  ms a batch), reads 27,327 rows a second (median 223 ms, p95 339 ms); a mix of single-row reads and writes
+  (4 x 32 threads): 689 reads and 692 writes a second, reads median 158 ms, writes median 15 ms. **These three
+  were limited by the VM** (3.4 to 3.7 of its 4 cores busy) while the node peaked at 36% CPU. Server-side
+  filtered scans, which load the node and not the client (0.1 core on the VM): 1.68 million rows a second, node
+  CPU 61%.
+- **Scaling 1 -> 3 nodes took 4 s** by the API. The cold start: scans straight after ran at 2.5 to 2.75 million
+  rows a second for about 4 minutes, then rose to about 4.0 million after 6 to 7 minutes, as tablets were moved
+  to the new nodes. In that time the hottest node sat at 98 to 100% while the cluster average was 66 to 77%.
+- **Three nodes, warm:** scans 4.11 million rows a second (2.4 times one node). Reads 21,592 rows a second and
+  writes 13,745: **lower than on one node**, because the VM, not the cluster, was the limit (3.2 to 3.7 cores);
+  latency per batch rose (read median 286 ms). A bigger or second load generator would be needed to show the
+  three nodes' real point reads and writes; the spend cap and the 90-minute session ruled it out.
+- Step 7 prints the cluster CPU and node count minute by minute from Cloud Monitoring (written after the run, so
+  every minute is in).
+- Billing: the session's hour had 3 nodes at its largest, so it bills 3 node-hours (about USD 2.34) although the
+  three nodes lived 22 minutes.
+
+## Chapter 23: security
+
+- **Where permissions sit** on rowkey-lab: the instance (rowKeySqlCaller for rowkey-fraud), the authorized view
+  fraud_view (bigtable.user), the logical view card_risk (bigtable.reader); the tables and the materialized view
+  have none of their own.
+- **The two teams side by side** (short-lived tokens of the book's two service accounts, never printed): the app
+  team, given bigtable.user on the instance for the lab (waited 130 s), could do everything but create a table
+  (`bigtable.tables.create` refused). The fraud team: table reads, table writes and SQL on the table refused
+  (`bigtable.tables.readRows`, `bigtable.tables.mutateRows`); reads and writes through fraud_view and SQL on
+  card_risk worked. The grant was removed and the instance policy compared before and after.
+- **Another agent worked on the same instance** at the same time: one of its bindings was there in one read and
+  gone in the next, so the before/after check compares only the book's identities.
+- **TLS:** the check runs in a container (python:3.11-slim) because the antivirus on this laptop re-signs TLS
+  connections: from the host the certificate would have been the antivirus's. In the container:
+  `bigtable.googleapis.com:443`, TLS 1.3, TLS_AES_256_GCM_SHA384, certificate for edgecert.googleapis.com (15
+  names, bigtable.googleapis.com among them), issued by Google Trust Services WR2.
+- The Admin Activity audit log (always on, free) lists every Part 5 create, delete and cluster update; the lab
+  prints the principal as "(a person)".
+- **CMEK** (`cmek.out.txt`, run inside the chapter 21 session): key ring `rowkey-ring`, key `rowkey-cmek` in
+  europe-west2 (software key, destroy-scheduled duration 1 day, the shortest allowed); the Bigtable service agent
+  given cryptoKeyEncrypterDecrypter on the key; the instance created with the key. Bigtable reported the
+  cluster's key and the table `load` as `CUSTOMER_MANAGED_ENCRYPTION, key version 1`; rowkey-lab's card_profile
+  as `GOOGLE_DEFAULT_ENCRYPTION`.
+- **Disabling the key version: reads went on working for about four minutes.** Reads every 15 s succeeded up to
+  +243 s; from +258 s they failed with `FailedPrecondition: Failed to read from the table '...tables/load'.
+  Request failed due to a problematic CMEK state.` The table's encryption info still said status code 0
+  throughout. The version was enabled again before the instance was deleted.
+- At the end the key version was scheduled for destruction: `DESTROY_SCHEDULED`, destroy time 2026-12-18 19:41
+  UTC. The key ring and key names stay for ever (Cloud KMS never deletes them; they cost nothing).
+- A teardown of an earlier, stopped run had already scheduled version 1 for destruction; the key step now
+  restores and enables a scheduled version before using it.
+- Not shown: VPC Service Controls and Access Transparency need an organisation (this project has none). Data
+  Access audit logs: `labs/verify` switched them on and off.
+
+## Chapter 24: what it costs
+
+- **The billing export lags:** at 20:00 UTC the newest export row was from 16:24 UTC, so the recorded bill shows
+  only the morning's spike (Server Node in europe-west2, 0.665 hour, USD 0.3958, all of it paid by credit) and the
+  KMS key (USD 0.0008). The paid sessions of 17:28 to 19:40 had not arrived. The query reads through the BigQuery
+  REST API (the bq CLI does not work on this machine); 0 bytes were billed for the query.
+- **Node-hours are prorated in the export** (0.665 hour, not 1), at USD 0.595 an hour, below the 0.78 list price
+  used in the ledger: the ledger's one-hour minimum is the cautious reading of the pricing page.
+- The model (list prices, London, 730 hours): 4 nodes USD 2,277.60, 772 GB SSD 154.40, a week of daily standard
+  backups 22.08, a nightly Data Boost export 202.80: **USD 2,656.87 a month**; a second region adds 2,453.59.
+  The levers: autoscaling to 2.7 nodes on average saves 759.20; committed use 455.52 (1 year) or 911.04 (3
+  years); infrequent-access storage for payments over 90 days (Preview) 98.18; backups kept 3 days 12.62.
+
+## Chapter 20: monitoring
+
+- **The metrics through the API** (rowkey-lab, last 6 hours): cluster CPU and hottest node (102.8% during the
+  lab's own hotspot), storage utilisation 0.04%, bytes used per table, server latencies per method with request
+  counts, error counts by code, materialized view delay (66 s), and the `query_type` metrics: rows scanned
+  against rows returned per kind of request. The lab's filtered scans show as `QUERY_TYPE_SPARSE_READ`, 893
+  million rows scanned for 36,298 returned: the waste a filter hides.
+- **Request stats** (`REQUEST_STATS_FULL`): one card's prefix scan saw 278 rows and returned 278; a whole-table
+  scan for status = declined saw 54,218 rows to return 2,121 (101.6 ms on the server); the same filter on one
+  card saw 278 for 16 (1.6 ms). The whole table "saw" 54,218 rows although it holds 53,924 payments: deleted
+  rows not yet compacted away.
+- **Metrics outlive the instance:** the chapter 19 instance, deleted, still answers in Cloud Monitoring:
+  replication latency p50 1.5 s and 1.6 s, p99 9.6 s and 6.4 s, max delay up to 172 s (during the bulk load),
+  failovers 0 on every profile, 5 SPU-seconds of Data Boost, cluster CPU by app profile (the batch profile's
+  scans 13.5% of the Belgian cluster).
+- **Client-side metrics** are exported by the Python client 2.52.0 without any set-up (`client/*` metrics):
+  operation and attempt latencies per method, retries (13 ReadRows DEADLINE_EXCEEDED), connectivity errors (8).
+  Other clients on the same instance appear too (java-bigtable 2.82.0, go-bigtable 1.36.0, which is `cbt`).
+- **The 1 GB floor and compression.** The first bulk load wrote 1.5 GB (1,464,843 rows of 1 KB, 625 s at 2.4
+  MB a second from the laptop) but used one random 1,000-byte value for every row: **Bigtable stored it in 0.16
+  GB** (`table/bytes_used` 163.4 MB), well under the 1 GB the hot tablets tool and Key Visualizer need. The load
+  was run again with fresh random bytes per row (627 s, same keys); `table/bytes_used` still showed 0.16 GB 25
+  minutes later (the metric lags; chapter 7 saw it catch up within hours). The table split from 3 to 11 to 19
+  tablets as it was loaded and used.
+- **Hot tablets: none listed, even at 100% CPU.** The lab hammers a thirty-second of the table (4 processes x 8
+  threads of server-filtered scans, 300 s): the node reached 100% CPU (Cloud Monitoring, hottest node), but
+  `list_hot_tablets` and `gcloud bigtable hot-tablets list` (window 19:30 to 20:26 UTC) returned 0 items, twice
+  (the second time after the reload). Possible reasons, not settled: the table under the size floor when
+  measured, or the tool not reporting on the free trial instance. To re-check later with the same commands.
+- **Key Visualizer** has no API; it is a console page, and it was not opened from this session. `ch20_bulk` is
+  left on rowkey-lab (free) so the console can be checked in a day or two; delete it afterwards with
+  `python labs/ch20/monitoring.py drop-bulk`.
+- **Alert policy:** cluster CPU over 70% for 5 minutes, created, read back (threshold 0.7, 300 s, enabled, no
+  notification channel), deleted; none of the lab's left.
+- An earlier hot step driven from the laptop (point reads) reached only 3% CPU; scans of a whole quarter of the
+  table hung for over 400 s. The range was narrowed and every scan given a 60 s operation timeout.
