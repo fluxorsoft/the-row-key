@@ -1,0 +1,13 @@
+
+== 1. write 5,000 known vectors (64 dimensions, 4-byte big-endian floats)
+wrote 5000 rows, 64 dimensions each
+
+== 2. 40 queries: SQL's 10 nearest against a brute-force ranking of the same stored vectors
+read back 5000 rows
+COSINE_DISTANCE    prefix note#       candidates  5000: done
+COSINE_DISTANCE    prefix note#1007#  candidates   250: done
+EUCLIDEAN_DISTANCE prefix note#       candidates  5000: done
+EUCLIDEAN_DISTANCE prefix note#1007#  candidates   250: done
+queries 40; same 10 rows 40/40; same order 40/40; largest distance difference 2.91e-07
+
+== 3. delete the test table
