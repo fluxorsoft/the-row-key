@@ -1,0 +1,86 @@
+started at 21:55:19 UTC
+
+== 1. the chapter 31 set-up (PAID from here)
+-- a network for the job's worker: no public IP, so the subnet needs private Google access
+rowkey-ch31-subnet	10.91.0.0/24	True
+-- a bucket (staging, temp, and the dead-letter folder), a topic and a subscription
+your-project-id-rowkey-ch31	EUROPE-WEST2
+rowkey-ch31-risk-sub	rowkey-ch31-risk
+-- the job's own identity, and only what it needs
+rowkey-ch31-df: dataflow.worker (project), bigtable.admin (instance rowkey-lab only), pubsub.publisher + pubsub.viewer (the topic), storage.objectAdmin (the bucket)
+-- an app profile for the change stream reader: single-cluster routing, single-row transactions
+rowkey-ch31-cs	rowkey-lab-c1	True
+-- the change stream on card_profile, kept for 1 day
+change stream retention: 86400s
+
+== 2. launch the job and keep writing while it starts
+  write 0: risk:score 0.500 at 21:58:35.567 UTC (before the launch)
+  launch command sent at 21:58:35 UTC (job rowkey-ch31-warmup, template gs://dataflow-templates-europe-west2/latest/flex/Bigtable_Change_Streams_to_PubSub)
+  write 1: risk:score 0.501 at 21:58:43.113 UTC (the launch command is running)
+  the launch command returned at 21:58:43 UTC, 8 s after it was sent
+  write 2: risk:score 0.502 at 21:58:49.969 UTC (the launch command has returned)
+  write 3: risk:score 0.503 at 21:59:22.141 UTC (job state JOB_STATE_QUEUED, 40 s after the launch)
+  write 4: risk:score 0.504 at 21:59:53.533 UTC (job state JOB_STATE_QUEUED, 72 s after the launch)
+  write 5: risk:score 0.505 at 22:00:26.023 UTC (job state JOB_STATE_QUEUED, 103 s after the launch)
+  write 6: risk:score 0.506 at 22:00:59.667 UTC (job state JOB_STATE_QUEUED, 137 s after the launch)
+  write 7: risk:score 0.507 at 22:01:31.239 UTC (job state JOB_STATE_PENDING, 170 s after the launch)
+  job state JOB_STATE_RUNNING at 22:01:37 UTC, 182 s after the launch
+  write 8: risk:score 0.508 at 22:01:44.377 UTC (the job has just reported Running)
+
+== 3. pull the alert topic for up to 15 minutes: which of writes 0 to 8 arrive, and when?
+  pulling from 22:01:48.209 UTC for up to 900 s
+    message: risk:score = 0.505, cell written 22:00:24.769, published 22:03:44.928 UTC (200 s later)
+    message: risk:score = 0.506, cell written 22:00:58.582, published 22:03:45.041 UTC (166 s later)
+    message: risk:score = 0.507, cell written 22:01:30.267, published 22:03:45.122 UTC (135 s later)
+    message: risk:score = 0.508, cell written 22:01:43.408, published 22:03:45.181 UTC (122 s later)
+  stopped pulling at 22:17:01.998 UTC, 914 s after the pull began
+  write 0 (0.500): NOT delivered
+  write 1 (0.501): NOT delivered
+  write 2 (0.502): NOT delivered
+  write 3 (0.503): NOT delivered
+  write 4 (0.504): NOT delivered
+  write 5 (0.505): delivered, published 22:03:44.928 UTC
+  write 6 (0.506): delivered, published 22:03:45.041 UTC
+  write 7 (0.507): delivered, published 22:03:45.122 UTC
+  write 8 (0.508): delivered, published 22:03:45.181 UTC
+the job ran for 1107 s from launch to this point
+
+== teardown (runs on every exit), 22:17:02 UTC
+card_profile change stream: off
+deleted the job's metadata table __change_stream_md_table
+deleted app profile rowkey-ch31-cs
+deleted subscription rowkey-ch31-risk-sub
+deleted topic rowkey-ch31-risk
+deleted bucket gs://your-project-id-rowkey-ch31
+removed bigtable.admin on rowkey-lab from rowkey-ch31-df
+removed dataflow.worker on the project from rowkey-ch31-df
+deleted service account rowkey-ch31-df
+deleted subnet rowkey-ch31-subnet
+deleted network rowkey-ch31-net
+test card 0031: 0 payment row(s) and the card_profile row deleted; payment rows left: 0; card_profile row left: False
+merchant_daily: m-900 gone after 0.6 s
+merchant_daily now counts 53,924 payments
+-- what is left (the proof)
+active Dataflow jobs:        none
+networks rowkey-ch31-*:      none
+subnets rowkey-ch31-*:       none
+buckets *-rowkey-ch31:       none
+topics rowkey-ch31-*:        none
+subscriptions rowkey-ch31-*: none
+service account rowkey-ch31-df: none
+project bindings for it:     none
+instance bindings for it:    none
+app profiles:                default 
+card_profile change stream:  off
+tables:                      card_profile ch13_gc ch20_bulk payments vfy_backup_policy weather-data 
+paid resources gone; finished at 22:23:26 UTC
+
+== added after the run, by hand (2026-12-17)
+The teardown above did not cancel this job: alert_cancel matches jobs named rowkey-ch31-alert*, and this one was
+rowkey-ch31-warmup. It was cancelled by hand at 22:20:14 UTC (gcloud dataflow jobs cancel), while the teardown was
+still retrying the subnet; the subnet and network were deleted once the worker had gone (the listing above is from
+after that). The script now cancels its own job first.
+The job's log, read afterwards (gcloud logging read, job rowkey-ch31-warmup):
+2026-12-17T22:00:01.863893Z	com.google.cloud.teleport.v2.templates.bigtablechangestreamstopubsub.BigtableChangeStreamsToPubSub - Starting to replicate change records from Cloud Bigtable change streams to PubSub
+That is 86 s after the launch command was sent (21:58:35). Write 4 (21:59:53) was before it and was never delivered;
+write 5 (22:00:24) was after it and was delivered.

@@ -91,7 +91,8 @@ from outside and the chapter must describe it from the documentation, not from t
   not measured sizes: do not print them as sizes.
 - Table states: replication `READY`, encryption `GOOGLE_DEFAULT_ENCRYPTION`, timestamp granularity `MILLIS`.
 - **The Python admin client 2.52.0 has no stats view** (`Table.View` has NAME_ONLY, SCHEMA_VIEW, REPLICATION_VIEW,
-  ENCRYPTION_VIEW, FULL), and `gcloud bigtable instances tables describe --view` offers the same. Row counts and
+  ENCRYPTION_VIEW, FULL). `gcloud bigtable instances tables describe --view stats` DOES exist in gcloud 560.0.0
+  (corrected after `labs/verify/run_ch20_checks.out.txt`; an earlier note here said it did not). Row counts and
   sizes came from Cloud Monitoring and from counting.
 - Read your own write: 200 writes each read back at once, 200 of 200 saw the new value. A consistency token is a
   264-character string; `check_consistency` answered `True` about 100 ms later (one cluster: nothing to wait for).
@@ -457,8 +458,8 @@ also when a step fails (a trap). The whole lab takes about 2.5 minutes.
   examples: 6 machines, RF 3, 7.2 TB, 18,000 reads + 9,000 writes a second -> 3 SSD nodes (compute-bound); the
   same with a second data centre -> 4 nodes per cluster; a 36 TB archive with little traffic -> 4 nodes
   (storage-bound).
-- Not shown: the proxy's behaviour under load, several proxies sharing one instance (schema changes are not
-  propagated between proxies, per the documentation), and the Java client (Linux and macOS only).
+- Not shown: the proxy's behaviour under load and the Java client (Linux and macOS only). Several proxies sharing
+  one instance: see the verification runs below (schema changes reach the other proxy within about 30 s).
 
 ## Chapter 30: migrating to Bigtable
 
@@ -797,3 +798,35 @@ run ends with the listing that proves it (`labs/ch31/teardown.sh` does the same 
   notification channel), deleted; none of the lab's left.
 - An earlier hot step driven from the laptop (point reads) reached only 3% CPU; scans of a whole quarter of the
   table hung for over 400 s. The range was narrowed and every scan given a 60 s operation timeout.
+
+## Verification runs, 2026-12-17 evening (labs/verify)
+
+Each check has a `run_*.sh` and its recorded `*.out.txt` under `labs/verify/`. Scratch tables were deleted at the end.
+
+- **Row key schema (ch05).** `mutate_row` ACCEPTED all three keys that do not conform (`nokey`, three segments, empty
+  first segment). SQL selecting the segments then fails for the whole query: `OutOfRange: Size mismatch: expected 2
+  encoded fields for STRUCT{...}.DelimitedBytes{delimiter: #}, got 1` (`nokey`; `got 3` for the three-segment key).
+  `SELECT _key` still works; a filter on `card_id` worked with only `nokey` present, failed with the 3-segment key.
+- **A card with 10,000 payments (ch10).** Medians of 5 runs: whole card then last 5 335.5 ms (347.6 later), SQL
+  `ORDER BY _key DESC LIMIT 5` 157.1 ms (158.1); on card 1042 (278 rows) 37.8 and 58.8 ms. SQL wins on a busy card
+  but grows with it (about 59 to 157 ms); it is not flat.
+- **Table stats (ch20).** `--view stats` on payments, 7 hours after creation: averageCellsPerColumn and
+  logicalDataBytes only (table 49,346,514; family tx 24,864,714); no row count, no columns a row yet. Re-run after
+  2026-12-24.
+- **Hot tablets (ch20).** ch20_bulk `table/bytes_used` caught up: 1.06 GB at 20:27 UTC, 1.74 GB from 20:37. At
+  21:27 (over 1 GB for over an hour), the hotspot again: 28 tablets, 12,526 scans in 300 s, hottest node 106%,
+  0 hot tablets listed (Python, and gcloud for the default window and the last 3 hours). The size floor is ruled
+  out; the free trial instance (or an undocumented rule) is left. ch20_bulk is still kept for Key Visualizer.
+- **Undelete and the authorized view (ch22).** Scratch table with view `risk_only` and a grant on it: undelete
+  38.1 s, protection back ON; the view was not listed and `get_authorized_view` said NotFound at once and every
+  minute for 15 minutes, so its grant is gone too.
+- **Automated backup policy (ch22).** `--enable-automated-backup` set retention 604800s and frequency 86400s on
+  `vfy_backup_policy` at 21:18 UTC; see `run_ch22_policy.out.txt` for when (if) a backup appeared.
+- **Change stream blocks a table delete (ch31).** `FAILED_PRECONDITION: Unable to delete table ... because the change
+  stream is enabled. Update the table to disable the change stream and try again.` (gcloud and cbt); after
+  `--clear-change-stream-retention-period` the delete went through.
+- **Two proxies (ch29).** Release 0.8.0 source reloads the schema every 30 s (default on). Proxy B refused a table
+  and a column made through A at once and after 10 s, accepted both after 35 s (log: synced 21 s and 15 s after
+  the change). Two proxies started at the same moment: the second exited with `schema_mapping is still being
+  created`.
+- **Warm-up writes of the change-streams job (ch31).** See `run_ch31_warmup.out.txt`.

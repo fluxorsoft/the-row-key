@@ -1,0 +1,44 @@
+
+== 1. a scratch table vfy_backup_policy with 3 rows (started 21:17:47 UTC)
+3
+
+== 2. switch on the default automated backup policy with gcloud (21:18:03 UTC)
+Request issued for: [vfy_backup_policy]
+Waiting for operation [operations/projects/your-project-id/instances/rowkey-lab/tables/vfy_backup_policy/locations/europe-west2-c/operations/8102346695286485778] to complete...
+......done.
+Updated table [vfy_backup_policy].
+automatedBackupPolicy:
+  frequency: 86400s
+  retentionPeriod: 604800s
+columnFamilies:
+  f:
+    gcRule:
+      maxNumVersions: 1
+createTime: '2026-12-17T21:17:50.522807Z'
+granularity: MILLIS
+name: projects/your-project-id/instances/rowkey-lab/tables/vfy_backup_policy
+updateTime: '2026-12-17T21:18:06.337629Z'
+automatedBackupPolicy:
+  frequency: 86400s
+  retentionPeriod: 604800s
+
+== 3. straight after (21:18:15 UTC)
+backups of vfy_backup_policy on rowkey-lab (all clusters):
+WARNING: The following filter keys were not present in any resource : sourceTable
+
+== 4. two minutes later (21:20:18 UTC)
+backups of vfy_backup_policy on rowkey-lab (all clusters):
+WARNING: The following filter keys were not present in any resource : sourceTable
+system event log entries for automated backups of vfy_backup_policy (last 1 hours):
+
+== watch at 2026-12-17 21:43:05 UTC
+every backup on rowkey-lab (all clusters; an empty list prints nothing):
+system event log entries for automated backups of vfy_backup_policy (last 1 hours):
+
+== watch at 2026-12-17 22:04:55 UTC
+every backup on rowkey-lab (all clusters; an empty list prints nothing):
+system event log entries for automated backups of vfy_backup_policy (last 1 hours):
+
+== watch at 2026-12-17 22:25:40 UTC
+every backup on rowkey-lab (all clusters; an empty list prints nothing):
+system event log entries for automated backups of vfy_backup_policy (last 2 hours):

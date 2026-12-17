@@ -1,0 +1,58 @@
+
+== 1. a table with a row key schema: card_id and rev_ms, both strings, delimiter #
+vfy_keyschema: family tx; row key schema fields ['card_id', 'rev_ms'], delimiter b'#'
+rowKeySchema:
+  encoding:
+    delimitedBytes:
+      delimiter: Iw==
+  fields:
+  - fieldName: card_id
+    type:
+      stringType:
+        encoding:
+          utf8Bytes: {}
+  - fieldName: rev_ms
+    type:
+      stringType:
+        encoding:
+          utf8Bytes: {}
+
+== 2. writes with mutate_row: one key that conforms, three that do not
+  mutate_row b'1042#8202677852243': accepted
+  mutate_row b'nokey': accepted
+  mutate_row b'1042#8202677852243#extra': accepted
+  mutate_row b'#8202677852243': accepted
+  rows by read_rows (ignores the schema): [b'#8202677852243', b'1042#8202677852243', b'1042#8202677852243#extra', b'nokey']
+
+== 3. SQL over the table
+  SQL: SELECT _key, card_id, rev_ms FROM vfy_keyschema
+    REFUSED: OutOfRange: Size mismatch: expected 2 encoded fields for STRUCT{STRING.Utf8Bytes AS card_id,STRING.Utf8Bytes AS rev_ms}.DelimitedBytes{delimiter: #}, got 3
+(while evaluating _shared_0_0.`$field0`)
+  SQL: SELECT card_id, rev_ms FROM vfy_keyschema WHERE card_id = '1042'
+    REFUSED: OutOfRange: Size mismatch: expected 2 encoded fields for STRUCT{STRING.Utf8Bytes AS card_id,STRING.Utf8Bytes AS rev_ms}.DelimitedBytes{delimiter: #}, got 3
+(while evaluating _shared_0_0.`$field0`)
+  SQL: SELECT _key FROM vfy_keyschema
+    {'_key': b'#8202677852243'}
+    {'_key': b'1042#8202677852243'}
+    {'_key': b'1042#8202677852243#extra'}
+    {'_key': b'nokey'}
+    -> 4 row(s)
+  SQL: SELECT _key, tx['amount'] AS amount FROM vfy_keyschema WHERE _key = b'1042#8202677852243'
+    {'_key': b'1042#8202677852243', 'amount': b'1250'}
+    -> 1 row(s)
+
+== 4. only nokey left out of line: the two other keys that do not conform deleted
+  rows left: [b'1042#8202677852243', b'nokey']
+  SQL: SELECT _key, card_id, rev_ms FROM vfy_keyschema
+    REFUSED: OutOfRange: Size mismatch: expected 2 encoded fields for STRUCT{STRING.Utf8Bytes AS card_id,STRING.Utf8Bytes AS rev_ms}.DelimitedBytes{delimiter: #}, got 1
+(while evaluating _shared_0_0.`$field0`)
+  SQL: SELECT card_id, rev_ms FROM vfy_keyschema WHERE card_id = '1042'
+    {'card_id': '1042', 'rev_ms': '8202677852243'}
+    -> 1 row(s)
+  nokey deleted; rows left: [b'1042#8202677852243']
+  SQL: SELECT _key, card_id, rev_ms FROM vfy_keyschema
+    {'_key': b'1042#8202677852243', 'card_id': '1042', 'rev_ms': '8202677852243'}
+    -> 1 row(s)
+
+== 5. delete the table
+deleted vfy_keyschema

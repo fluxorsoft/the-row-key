@@ -1,0 +1,22 @@
+
+== 1. one test card (0010) with 10,000 payments, seven cells each, in a scratch table
+vfy_bigcard: created; card 0010: 10,000 payments, 70,000 cells, loaded in 3.0 s
+
+== 2. the oldest five: 5 runs of each route, taken in turn (3 warm-up calls each first); laptop to London
+the oldest 5 by SQL and by reading the whole card are the same rows: True
+  oldest: card#0010#8210310399999  (2026-09-18 00:00 UTC)
+  card 0010, 10,000 rows: read the whole card, keep last 5           median   335.5 ms   min   326.2   max   358.7   (5 runs)
+  card 0010, 10,000 rows: SQL ORDER BY _key DESC LIMIT 5             median   157.1 ms   min   138.8   max   163.9   (5 runs)
+  card 1042, 278 rows (payments): read the whole card, keep last 5   median    37.8 ms   min    37.0   max    55.1   (5 runs)
+  card 1042, 278 rows (payments): SQL ORDER BY _key DESC LIMIT 5     median    58.8 ms   min    50.7   max    66.9   (5 runs)
+
+== 3. the same again, a few minutes later
+the oldest 5 by SQL and by reading the whole card are the same rows: True
+  oldest: card#0010#8210310399999  (2026-09-18 00:00 UTC)
+  card 0010, 10,000 rows: read the whole card, keep last 5           median   347.6 ms   min   322.1   max   355.0   (5 runs)
+  card 0010, 10,000 rows: SQL ORDER BY _key DESC LIMIT 5             median   158.1 ms   min   149.3   max   188.2   (5 runs)
+  card 1042, 278 rows (payments): read the whole card, keep last 5   median    37.3 ms   min    34.5   max    60.1   (5 runs)
+  card 1042, 278 rows (payments): SQL ORDER BY _key DESC LIMIT 5     median    61.5 ms   min    48.3   max    81.2   (5 runs)
+
+== 4. delete the scratch table
+deleted vfy_bigcard: True

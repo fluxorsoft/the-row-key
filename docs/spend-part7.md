@@ -27,3 +27,20 @@ Verified gone after each run (listing printed by the lab): no active Dataflow jo
 or subscription named `rowkey-ch31...`; service account `rowkey-ch31-df` absent, with no binding left on the project
 or the instance; app profiles `default` only; change stream on `card_profile` off; no backups; tables `card_profile`,
 `ch13_gc`, `payments`, `weather-data` (plus whatever the chapter 18 to 24 labs had at that moment).
+
+## 2026-12-17: verification of chapter 31 section 31.5, warm-up writes (`labs/verify/run_ch31_warmup.sh`)
+
+Cap approved: USD 1. Same set-up and teardown as the chapter 31 lab (`labs/ch31/alert_infra.sh`).
+
+| Resource | From | To | Notes |
+|---|---|---|---|
+| Network `rowkey-ch31-net`, subnet, bucket, topic, subscription, service account `rowkey-ch31-df`, app profile, change stream on `card_profile` | 21:55:19 UTC (set-up started) | about 22:21 UTC (network deleted) | no charge for the network; bucket, topic and messages negligible |
+| Dataflow job `rowkey-ch31-warmup` (flex template `Bigtable_Change_Streams_to_PubSub`, 1 x e2-standard-2, no public IP) | 21:58:41 (created) | 22:21:38 (cancelled; cancel sent by hand at 22:20:14) | Running from 22:01:37; about 20 worker-minutes plus a launcher VM for about 2 minutes |
+
+**Estimate:** about 20 worker-minutes of one streaming e2-standard-2 worker plus the launcher: well under USD 0.20 at
+list prices. To confirm in the billing export (Dataflow SKUs for 2026-12-17, job `rowkey-ch31-warmup`).
+
+Verified gone (end of `labs/verify/run_ch31_warmup.out.txt`): no active Dataflow job (the job is Cancelled); no
+network, subnet, bucket, topic or subscription named `rowkey-ch31...`; service account absent with no binding on the
+project or the instance; app profiles `default` only; `card_profile` change stream off; `__change_stream_md_table`
+deleted.

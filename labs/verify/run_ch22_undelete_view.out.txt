@@ -1,0 +1,29 @@
+
+== 1. a scratch table with an authorized view, and a grant on the view
+vfy_undelete: 5 rows, families profile and risk; authorized view risk_only (family risk)
+  21:26:37 UTC before the delete: authorized views ['risk_only']; grant on risk_only: roles/bigtable.reader for rowkey-fraud
+
+== 2. delete the table, undelete it
+  21:26:39 UTC deleted vfy_undelete
+  21:27:18 UTC undeleted in 38.1 s; families ['profile', 'risk']; deletion protection True
+  21:27:18 UTC straight after the undelete: authorized views none; get_authorized_view risk_only: NotFound
+
+== 3. the authorized views, every minute for 15 minutes
+  21:28:20 UTC 1 min after: authorized views none; get_authorized_view risk_only: NotFound
+  21:29:20 UTC 2 min after: authorized views none; get_authorized_view risk_only: NotFound
+  21:30:20 UTC 3 min after: authorized views none; get_authorized_view risk_only: NotFound
+  21:31:20 UTC 4 min after: authorized views none; get_authorized_view risk_only: NotFound
+  21:32:20 UTC 5 min after: authorized views none; get_authorized_view risk_only: NotFound
+  21:33:20 UTC 6 min after: authorized views none; get_authorized_view risk_only: NotFound
+  21:34:21 UTC 7 min after: authorized views none; get_authorized_view risk_only: NotFound
+  21:35:21 UTC 8 min after: authorized views none; get_authorized_view risk_only: NotFound
+  21:36:21 UTC 9 min after: authorized views none; get_authorized_view risk_only: NotFound
+  21:37:21 UTC 10 min after: authorized views none; get_authorized_view risk_only: NotFound
+  21:38:21 UTC 11 min after: authorized views none; get_authorized_view risk_only: NotFound
+  21:39:21 UTC 12 min after: authorized views none; get_authorized_view risk_only: NotFound
+  21:40:21 UTC 13 min after: authorized views none; get_authorized_view risk_only: NotFound
+  21:41:22 UTC 14 min after: authorized views none; get_authorized_view risk_only: NotFound
+  21:42:22 UTC 15 min after: authorized views none; get_authorized_view risk_only: NotFound
+
+== 4. delete the scratch table
+deleted vfy_undelete (deletion protection turned off first: True)

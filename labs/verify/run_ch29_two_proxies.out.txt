@@ -1,0 +1,50 @@
+
+== 0. two proxies from the same image (rowkey-cassandra-proxy:lab), same instance, same keyspace fernhollow
+rowkey-proxy-a answers CQL (38 s after the wait began)
+rowkey-proxy-b answers CQL (1 s after the wait began)
+proxy version in the image's log: Version:ProtocolVersion OSS 4"
+what each proxy says about metadata refresh when it starts:
+  a: {"level":"info","time":"2026-12-17T21:51:18.729Z","caller":"metadata/metadata_store.go:60","msg":"starting periodic metadata refresh loop"}
+  b: {"level":"info","time":"2026-12-17T21:51:25.944Z","caller":"metadata/metadata_store.go:60","msg":"starting periodic metadata refresh loop"}
+
+== 1. schema changes through A, used through B
+  21:51:28 A: OK   DROP TABLE IF EXISTS fernhollow.vfy_schema
+-- CREATE TABLE through A, then B uses the table at once and later (B is not restarted)
+  21:52:05 A: OK   CREATE TABLE fernhollow.vfy_schema (card_id text PRIMARY KEY, n int)
+  21:52:05 A: OK   INSERT INTO fernhollow.vfy_schema (card_id, n) VALUES ('1042', 1)
+   after 0 s:
+  21:52:05 B: FAILED SELECT card_id, n FROM fernhollow.vfy_schema WHERE card_id = '1042'  -> InvalidRequest: Error from server: code=2200 [Invalid query] message="table 'vfy_schema' does not exist in keyspace 'fernhollow'"
+   after 10 s:
+  21:52:15 B: FAILED SELECT card_id, n FROM fernhollow.vfy_schema WHERE card_id = '1042'  -> InvalidRequest: Error from server: code=2200 [Invalid query] message="table 'vfy_schema' does not exist in keyspace 'fernhollow'"
+   after 35 s:
+  21:52:40 B: OK   SELECT card_id, n FROM fernhollow.vfy_schema WHERE card_id = '1042'  -> [('1042', 1)]
+-- ALTER TABLE ... ADD through A, then B uses the new column at once and later
+  21:52:40 A: OK   ALTER TABLE fernhollow.vfy_schema ADD note text
+  21:52:40 A: OK   INSERT INTO fernhollow.vfy_schema (card_id, n, note) VALUES ('1042', 2, 'written through A')
+  21:52:40 A: OK   SELECT card_id, n, note FROM fernhollow.vfy_schema WHERE card_id = '1042'  -> [('1042', 2, 'written through A')]
+   after 0 s:
+  21:52:40 B: FAILED INSERT INTO fernhollow.vfy_schema (card_id, n, note) VALUES ('2001', 3, 'written through B')  -> InvalidRequest: Error from server: code=2200 [Invalid query] message="unknown column 'note' in table fernhollow.vfy_schema"
+  21:52:40 B: FAILED SELECT card_id, n, note FROM fernhollow.vfy_schema WHERE card_id = '1042'  -> InvalidRequest: Error from server: code=2200 [Invalid query] message="unknown column 'note' in table fernhollow.vfy_schema"
+   after 10 s:
+  21:52:50 B: FAILED INSERT INTO fernhollow.vfy_schema (card_id, n, note) VALUES ('2001', 3, 'written through B')  -> InvalidRequest: Error from server: code=2200 [Invalid query] message="unknown column 'note' in table fernhollow.vfy_schema"
+  21:52:50 B: FAILED SELECT card_id, n, note FROM fernhollow.vfy_schema WHERE card_id = '1042'  -> InvalidRequest: Error from server: code=2200 [Invalid query] message="unknown column 'note' in table fernhollow.vfy_schema"
+   after 35 s:
+  21:53:15 B: OK   INSERT INTO fernhollow.vfy_schema (card_id, n, note) VALUES ('2001', 3, 'written through B')
+  21:53:15 B: OK   SELECT card_id, n, note FROM fernhollow.vfy_schema WHERE card_id = '1042'  -> [('1042', 2, 'written through A')]
+-- clean up: DROP TABLE through A
+  21:53:15 A: OK   DROP TABLE IF EXISTS fernhollow.vfy_schema
+
+== 2. B's log lines about refreshes and schema (the last few)
+{"level":"info","time":"2026-12-17T21:52:26.015Z","caller":"metadata/metadata_store.go:619","msg":"successfully synced keyspace schemas","keyspace":"fernhollow","changes":1}
+{"level":"error","time":"2026-12-17T21:52:40.674Z","caller":"proxy/proxy.go:701","msg":"Error occurred at translators","CqlQuery":"INSERT INTO fernhollow.vfy_schema (card_id, n, note) VALUES ('2001', 3, 'written through B')","error":"unknown column 'note' in table fernhollow.vfy_schema","stacktrace"
+{"level":"error","time":"2026-12-17T21:52:40.676Z","caller":"proxy/proxy.go:701","msg":"Error occurred at translators","CqlQuery":"SELECT card_id, n, note FROM fernhollow.vfy_schema WHERE card_id = '1042'","error":"unknown column 'note' in table fernhollow.vfy_schema","stacktrace":"github.com/Google
+{"level":"error","time":"2026-12-17T21:52:50.442Z","caller":"proxy/proxy.go:701","msg":"Error occurred at translators","CqlQuery":"INSERT INTO fernhollow.vfy_schema (card_id, n, note) VALUES ('2001', 3, 'written through B')","error":"unknown column 'note' in table fernhollow.vfy_schema","stacktrace"
+{"level":"error","time":"2026-12-17T21:52:50.446Z","caller":"proxy/proxy.go:701","msg":"Error occurred at translators","CqlQuery":"SELECT card_id, n, note FROM fernhollow.vfy_schema WHERE card_id = '1042'","error":"unknown column 'note' in table fernhollow.vfy_schema","stacktrace":"github.com/Google
+{"level":"info","time":"2026-12-17T21:52:55.946Z","caller":"metadata/metadata_store.go:612","msg":"reloading keyspace schemas","keyspace":"fernhollow"}
+{"level":"info","time":"2026-12-17T21:52:55.972Z","caller":"system_tables/system_table_manager.go:78","msg":"received schema update event","event":{"EventType":"changed","Keyspace":"fernhollow","Table":"vfy_schema"}}
+{"level":"info","time":"2026-12-17T21:52:55.976Z","caller":"metadata/metadata_store.go:619","msg":"successfully synced keyspace schemas","keyspace":"fernhollow","changes":1}
+
+== 3. remove the containers, the network and the proxy's tables
+no rowkey- containers left
+no rowkey-net network left
+tables on the instance now: card_profile ch13_gc ch20_bulk payments vfy_backup_policy weather-data 

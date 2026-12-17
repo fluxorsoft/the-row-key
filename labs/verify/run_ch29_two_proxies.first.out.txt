@@ -1,0 +1,8 @@
+
+== 0. two proxies from the same image (rowkey-cassandra-proxy:lab), same instance, same keyspace fernhollow
+rowkey-proxy-a answers CQL (8 s after the wait began)
+(both proxies were started at the same moment; rowkey-proxy-b never answered: the run was stopped by hand)
+
+== rowkey-proxy-b: exited, exit code 1
+{"level":"info","time":"2026-12-17T21:42:58.875Z","caller":"metadata/metadata_store.go:452","msg":"ensuring schema mapping table exists for keyspace","schema_mapping_table":"schema_mapping","keyspace":"fernhollow"}
+error: rpc error: code = FailedPrecondition desc = projects/your-project-id/instances/rowkey-lab/tables/schema_mapping is still being created

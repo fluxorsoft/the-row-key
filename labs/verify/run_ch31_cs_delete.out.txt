@@ -1,0 +1,31 @@
+
+== 1. a scratch table with one family and a change stream kept for 1 day
+Created table [ch31_cs_delete].
+changeStreamConfig:
+  retentionPeriod: 86400s
+
+== 2. delete it with the stream still on (gcloud)
+ERROR: (gcloud.bigtable.instances.tables.delete) FAILED_PRECONDITION: Unable to delete table projects/your-project-id/instances/rowkey-lab/tables/ch31_cs_delete because the change stream is enabled. Update the table to disable the change stream and try again.
+exit status: 1
+
+== 3. and with cbt
+2026/12/17 21:25:40 Deleting table: rpc error: code = FailedPrecondition desc = Unable to delete table projects/your-project-id/instances/rowkey-lab/tables/ch31_cs_delete because the change stream is enabled. Update the table to disable the change stream and try again.
+exit status: 1
+
+== 4. is it still there?
+ch31_cs_delete
+
+== 5. clear the stream, then delete
+Request issued for: [ch31_cs_delete]
+Waiting for operation [operations/projects/your-project-id/instances/rowkey-lab/tables/ch31_cs_delete/locations/europe-west2-c/operations/7615955803004366881] to complete...
+....................done.
+Updated table [ch31_cs_delete].
+columnFamilies:
+  risk: {}
+createTime: '2026-12-17T21:25:26.704782Z'
+granularity: MILLIS
+name: projects/your-project-id/instances/rowkey-lab/tables/ch31_cs_delete
+updateTime: '2026-12-17T21:25:49.386096Z'
+Deleted table [ch31_cs_delete].
+exit status: 0
+ch31_cs_delete: not in the table list

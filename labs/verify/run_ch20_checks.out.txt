@@ -1,0 +1,83 @@
+
+== 1. table stats (gcloud 560.0.0), 2026-12-17 21:27 UTC
+--- payments
+columnFamilies:
+  tx:
+    stats:
+      averageCellsPerColumn: 1.0
+      logicalDataBytes: '24864714'
+      logicalDataSsdBytes: '24864714'
+createTime: '2026-12-17T14:56:59.608288Z'
+name: projects/your-project-id/instances/rowkey-lab/tables/payments
+stats:
+  averageCellsPerColumn: 1.0
+  logicalDataBytes: '49346514'
+updateTime: '2026-12-17T14:56:59.608288Z'
+--- card_profile
+columnFamilies:
+  profile:
+    stats:
+      averageCellsPerColumn: 1.00746
+      logicalDataBytes: '43913'
+      logicalDataSsdBytes: '43913'
+  risk:
+    stats:
+      averageCellsPerColumn: 1.04146
+      logicalDataBytes: '32725'
+      logicalDataSsdBytes: '32725'
+  vel:
+    stats:
+      averageCellsPerColumn: 1.0
+      logicalDataBytes: '747'
+      logicalDataSsdBytes: '747'
+createTime: '2026-12-17T14:57:00.451598Z'
+name: projects/your-project-id/instances/rowkey-lab/tables/card_profile
+stats:
+  averageCellsPerColumn: 1.02186
+  logicalDataBytes: '77385'
+updateTime: '2026-12-17T18:52:06.582188Z'
+--- ch20_bulk
+columnFamilies:
+  d:
+    stats:
+      averageCellsPerColumn: 1.0
+      logicalDataBytes: '3076170247'
+      logicalDataSsdBytes: '3076170247'
+createTime: '2026-12-17T18:57:06.381912Z'
+name: projects/your-project-id/instances/rowkey-lab/tables/ch20_bulk
+stats:
+  averageCellsPerColumn: 1.0
+  logicalDataBytes: '3076170247'
+updateTime: '2026-12-17T18:57:06.381912Z'
+
+== 2. how big ch20_bulk is, by table/bytes_used, every 10 minutes of the last 3 hours
+table/bytes_used for ch20_bulk, the largest value in each 10 minutes of the last 3 hours (UTC):
+  2026-12-17 19:07    0.00 GB  (0 bytes)
+  2026-12-17 19:17    0.07 GB  (73,465,305 bytes)
+  2026-12-17 19:27    0.16 GB  (163,422,047 bytes)
+  2026-12-17 19:37    0.16 GB  (163,422,047 bytes)
+  2026-12-17 19:47    0.16 GB  (163,422,047 bytes)
+  2026-12-17 19:57    0.16 GB  (163,422,047 bytes)
+  2026-12-17 20:07    0.16 GB  (163,422,047 bytes)
+  2026-12-17 20:17    0.16 GB  (163,422,047 bytes)
+  2026-12-17 20:27    1.06 GB  (1,062,452,188 bytes)
+  2026-12-17 20:37    1.73 GB  (1,728,316,835 bytes)
+  2026-12-17 20:47    1.74 GB  (1,736,373,067 bytes)
+  2026-12-17 20:57    1.74 GB  (1,736,373,067 bytes)
+  2026-12-17 21:07    1.74 GB  (1,736,373,067 bytes)
+  2026-12-17 21:17    1.74 GB  (1,736,373,067 bytes)
+  2026-12-17 21:27    1.74 GB  (1,736,373,067 bytes)
+
+== 3. the hotspot of chapter 20 again (labs/ch20/monitoring.py hot), started 21:27:45 UTC
+ch20_bulk has 28 tablet(s) by sample_row_keys
+12,526 scans of the key range 00 to 08 (a thirty-second of the table, about 46,000 rows), 300 s
+hottest node CPU, minute by minute: 106%
+hot tablets listed: 0
+
+== 4. gcloud hot-tablets list: default window, then the last 3 hours
+finished 21:39:50 UTC
+
+== 5. the same two gcloud lists, counted (an empty table format prints nothing), 21:41:58 UTC
+default window: 0 hot tablet(s)
+last 3 hours: 0 hot tablet(s)
+Listed 0 items.
