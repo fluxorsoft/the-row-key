@@ -343,3 +343,40 @@ view `fraud_view`, logical view `card_risk`: the design, used by later chapters.
 - three IAM bindings for `rowkey-fraud`: user on `fraud_view`, reader on `card_risk`, the custom role
   `rowKeySqlCaller` on the instance. Chapter 23 uses them.
 - the sample table `weather-data`, untouched.
+
+## Part 5: paid instances
+
+Chapters 18 to 24 need what the free instance cannot do (Terraform-made instances, replication, scaling, CMEK).
+Each paid instance lives for one session and is deleted in the same script, also on failure (a `trap` on EXIT).
+Every paid resource, with its times and an estimate from list prices, is in `docs/spend-part5.md`. Bigtable bills
+each node for at least one hour, so a session is planned to fit in one hour.
+
+## Chapter 18: planning and deploying an instance
+
+- **Terraform ran in a container** (`scripts/terraform.sh`: hashicorp/terraform 1.16.5, google provider 8.12.0),
+  because the provider plugin cannot start on this laptop (antivirus). A short-lived access token goes in through
+  the environment; the project id through `TF_VAR_project`, so `main.tf` has none.
+- Instance `rowkey-tf`: one cluster in europe-west2-b, SSD, autoscaling 1 to 2 nodes, CPU target 60%, edition
+  `ENTERPRISE` set explicitly (the provider has an `edition` argument), labels, app profile `payments-api`
+  (single cluster, single-row transactions). **Apply took 18 s; the instance itself 6 s.** Destroy 12 s.
+- The API added a label of its own: `goog-terraform-provisioned=true`. The storage target came back as **2560 GiB a
+  node** (the default; we did not set one). Both app profiles (default and ours) report priority `PRIORITY_HIGH`:
+  the default priority of a standard profile is high, also on the free instance.
+- Changing the CPU target 60 -> 70: plan `~ update in-place`, `cpu_target = 60 -> 70`, applied in 2 s, and the API
+  reported 70% straight after. Nothing is replaced.
+- `terraform destroy` with `deletion_protection = true` (the provider's own guard, default true) is refused before
+  any call: `Error: cannot destroy instance without setting deletion_protection=false and running
+  \`terraform apply\``. The apply that turned it off also printed `1 added` (the app profile was created again);
+  the cause was not looked into.
+- gcloud 560.0.0 has no edition flag on `bigtable instances create` (also not in beta or alpha); the Python admin
+  client and Terraform have it. `gcloud bigtable instances describe` does print `edition:`. `gcloud bigtable
+  clusters create` defaults to **3 nodes** when no count is given.
+- **Sizing (sizing.py):** measured 162 bytes a payment as the client counts them, and 7.6 MB on disk for 53,924
+  payments (141 bytes each) from `table/bytes_used`, read 2026-12-17 (the chapter 7 lab saw 0.0 MB minutes after
+  the load: the metric caught up within hours). Bank assumed: 5 million cards, 3.00 payments a card a day (from the
+  lab data), peak 20 times the average: 6,935 writes and 30,083 reads a second at the peak -> 3.78 nodes for the
+  work at 70% CPU; 5.38 TB after 7 years -> 1.54 nodes for storage; one cluster of 4 SSD nodes. The per-node
+  figures used (14,000 rows a second read or write, 5 TB SSD a node) are written in the script as documented
+  figures to re-check: the documentation pages could not be read from this machine on the day.
+- Enterprise Plus and the in-memory tier: not set on this instance (see chapter 21).
+

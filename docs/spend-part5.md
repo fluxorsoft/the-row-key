@@ -1,0 +1,17 @@
+# Part 5 spend ledger (chapters 18 to 24)
+
+Every paid resource the Part 5 labs created, with its size, when it was created and deleted (UTC) and an estimate
+from list prices. The cap for the whole of Part 5 is USD 15 of list price, paid from the project's free trial
+credit. The billing export (chapter 24) is the real figure; this ledger is the estimate made before and during.
+
+Prices used (pricing page, read 2026-12-17): node USD 0.78 an hour in London (europe-west2), Enterprise; Belgium
+(europe-west1) not printed on the page, taken as the same 0.78 to be safe; Enterprise Plus 0.85/0.65 of Enterprise,
+about 1.02 in London. **Bigtable bills a minimum of one hour for each node, for the largest number of nodes in
+each hour.** SSD storage about 0.20 a GB-month in London; standard backup about 0.026, hot backup about 0.12 a
+GB-month; replication between regions in Europe about 0.12 a GB; Data Boost 0.845 for 1,000 SPU-hours, at least
+60 SPU-seconds a request. Cloud KMS software key version about 0.06 a month (prorated). Free: the trial instance
+`rowkey-lab`, its backups while the trial lasts, Cloud Monitoring alert policies on these metrics.
+
+| Resource | Size | Created (UTC) | Deleted (UTC) | Estimate (USD) |
+|---|---|---|---|---|
+| ch18 instance `rowkey-tf` (Terraform), cluster rowkey-tf-c1 europe-west2-b | 1 node SSD, Enterprise, autoscaling 1 to 2 (stayed at 1) | 2026-12-17 17:28 | 2026-12-17 17:29 | 0.78 (1 node-hour minimum) |

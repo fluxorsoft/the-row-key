@@ -1,0 +1,124 @@
+
+== 1. size the card store from the numbers the earlier labs measured (free: reads the trial instance)
+measured on the lab's card store (payments table):
+  53,924 payments, 200 cards, 90 days -> 3.00 payments a card a day
+  162 bytes a payment as the client counts them (key, 7 column names, timestamps, values)
+  7.6 MB on disk (Cloud Monitoring, table/bytes_used) -> 141 bytes a payment after compression
+
+the bank: 5,000,000 cards, 15.0 million payments a day, 173 a second on average, 3,467 at the peak (x20)
+  at the peak: 6,935 rows written a second (payment + counter), 30,083 rows read a second (profile, counter, app's latest 10)
+  (a scan of 10 rows is counted as 10 point reads: generous, scans cost less a row)
+
+nodes for the work:    writes 0.71 + reads 3.07 = 3.78  (per node 14,000 writes or 14,000 reads a second, at 70% CPU)
+nodes for the storage: 5.38 TB after 7 years / (5.0 TB x 70%) = 1.54
+-> one cluster of 4 SSD node(s); the larger need is the work
+-> autoscaling: min 1 (the average hour needs 0.19), max 8 (twice the peak, for a bad day), CPU target 70%
+   after 1 year(s):  0.77 TB stored, 1 node(s) for storage
+   after 3 year(s):  2.31 TB stored, 1 node(s) for storage
+   after 7 year(s):  5.38 TB stored, 2 node(s) for storage
+
+== 2. the instance as code: what Terraform plans to create
+  # google_bigtable_app_profile.payments will be created
+  + resource "google_bigtable_app_profile" "payments" {
+      + app_profile_id  = "payments-api"
+      + deletion_policy = "DELETE"
+      + description     = "The payments service: one cluster, single-row transactions allowed"
+      + ignore_warnings = true
+      + instance        = "rowkey-tf"
+      + project         = "your-project-id"
+
+      + single_cluster_routing {
+          + allow_transactional_writes = true
+          + cluster_id                 = "rowkey-tf-c1"
+        }
+
+    }
+
+  # google_bigtable_instance.cards will be created
+  + resource "google_bigtable_instance" "cards" {
+      + deletion_policy     = "DELETE"
+      + deletion_protection = true
+      + display_name        = "Fernhollow card store (ch18)"
+      + edition             = "ENTERPRISE"
+      + force_destroy       = false
+      + instance_type       = "PRODUCTION"
+      + labels              = {
+          + "book"        = "the-row-key"
+          + "environment" = "lab"
+          + "team"        = "payments"
+        }
+      + name                = "rowkey-tf"
+      + project             = "your-project-id"
+
+      + cluster {
+          + cluster_id          = "rowkey-tf-c1"
+          + node_scaling_factor = "NodeScalingFactor1X"
+          + storage_type        = "SSD"
+          + zone                = "europe-west2-b"
+
+          + autoscaling_config {
+              + cpu_target     = 60
+              + max_nodes      = 2
+              + min_nodes      = 1
+            }
+        }
+    }
+
+Plan: 2 to add, 0 to change, 0 to destroy.
+
+== 3. apply (the clock starts: a paid node from here)
+google_bigtable_instance.cards: Creation complete after 6s [id=projects/your-project-id/instances/rowkey-tf]
+google_bigtable_app_profile.payments: Creation complete after 0s [id=projects/your-project-id/instances/rowkey-tf/appProfiles/payments-api]
+Apply complete! Resources: 2 added, 0 changed, 0 destroyed.
+apply took 18 s
+instance created 2026-12-17 17:28 UTC
+
+== 4. what the API reports: edition, storage type, nodes, autoscaling, the app profile, labels
+instance rowkey-tf: edition ENTERPRISE, type PRODUCTION, state READY
+  labels: book=the-row-key, environment=lab, goog-terraform-provisioned=true, team=payments
+  cluster rowkey-tf-c1: zone europe-west2-b, SSD, 1 node(s), NODE_SCALING_FACTOR_1X, state READY
+    autoscaling: min 1, max 2, CPU target 60%, storage target 2560 GiB a node
+  app profile default: single cluster rowkey-tf-c1, single-row transactions allowed, priority PRIORITY_HIGH
+  app profile payments-api: single cluster rowkey-tf-c1, single-row transactions allowed, priority PRIORITY_HIGH
+displayName: Fernhollow card store (ch18)
+edition: ENTERPRISE
+state: READY
+type: PRODUCTION
+clusterConfig:
+  clusterAutoscalingConfig:
+    autoscalingLimits:
+      maxServeNodes: 2
+      minServeNodes: 1
+    autoscalingTargets:
+      cpuUtilizationPercent: 60
+      storageUtilizationGibPerNode: 2560
+defaultStorageType: SSD
+nodeScalingFactor: NODE_SCALING_FACTOR_1X
+serveNodes: 1
+
+== 5. change the autoscaling CPU target from 60% to 70%: an in-place update, nothing is replaced
+  ~ update in-place
+  ~ resource "google_bigtable_instance" "cards" {
+      ~ cluster {
+          ~ autoscaling_config {
+              ~ cpu_target     = 60 -> 70
+Plan: 0 to add, 1 to change, 0 to destroy.
+google_bigtable_instance.cards: Modifications complete after 2s [id=projects/your-project-id/instances/rowkey-tf]
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
+    autoscaling: min 1, max 2, CPU target 70%, storage target 2560 GiB a node
+
+== 6. destroy while Terraform's deletion protection is on (refused, as it should be)
+      - deletion_protection = true -> null
+Error: cannot destroy instance without setting deletion_protection=false and running `terraform apply`
+
+== 7. turn the guard off on purpose, then destroy
+Apply complete! Resources: 1 added, 1 changed, 0 destroyed.
+google_bigtable_app_profile.payments: Destruction complete after 0s
+google_bigtable_instance.cards: Destruction complete after 1s
+Destroy complete! Resources: 2 destroyed.
+destroy took 12 s
+instance deleted 2026-12-17 17:29 UTC
+
+== 8. check: the instances left in the project
+NAME        STATE
+rowkey-lab  READY
