@@ -10,7 +10,7 @@ Chapters 29 and 30 cost nothing: the free trial Bigtable instance `rowkey-lab` a
 
 | Resource | Run 1 (17:58 to 18:16 UTC) | Run 2 (18:22 to 18:48 UTC) | Notes |
 |---|---|---|---|
-| Dataflow job, flex template `Bigtable_Change_Streams_to_PubSub`, 1 x e2-standard-2, no public IP | 18:00:21 to about 18:14 (14 min) | job 1 18:25:13 to about 18:38 (13 min); job 2 18:38:17 to about 18:47 (9 min) | plus a launcher VM for about 2 to 3 min per job |
+| Dataflow job, flex template `Bigtable_Change_Streams_to_PubSub`, 1 x e2-standard-2, no public IP | 18:00:21 to about 18:14 (14 min) | job 1 18:25:17 to about 18:38 (13 min); job 2 18:38:17 to about 18:47 (9 min) | plus a launcher VM for about 2 to 3 min per job |
 | Cloud Storage bucket `<project>-rowkey-ch31` (staging, temp, dead-letter folder) | 18 min | 26 min | a few hundred MB of staging files at most |
 | Pub/Sub topic `rowkey-ch31-risk` and subscription | 18 min | 26 min | a few dozen messages of under 1 KB |
 | VPC `rowkey-ch31-net`, subnet 10.91.0.0/24 with private Google access | 18 min | 26 min | no charge for the network itself; no NAT, no external IP |

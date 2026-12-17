@@ -467,7 +467,7 @@ Run with a Cassandra 4.1 container (the "old cluster") and the client container;
 recorded run took 125 s in all, 63 s of it waiting for Cassandra to start.
 
 - **Data:** 12 cards (1042, 2718, 3141 and nine more), from `rowkey/data.py`. History in Cassandra before the
-  migration: 2,903 payments (18 Sep to 9 Dec), loaded in 0.3 s in single-partition batches of 50. The application
+  migration: 2,903 payments (18 Sep to 9 Dec), loaded in 0.4 s in single-partition batches of 50. The application
   then writes 10 Dec (Cassandra only, 38 payments), 11 to 13 Dec (dual, 125), 14 Dec (dual, 28), 15 Dec (dual,
   reads cut over, 32) and 16 Dec (Bigtable only, 35). End state: Cassandra 3,126 rows, Bigtable 3,161.
 - **The translation** (printed in step 3): Cassandra `PRIMARY KEY ((card_id), paid_at) WITH CLUSTERING ORDER BY
@@ -478,7 +478,7 @@ recorded run took 125 s in all, 63 s of it waiting for Cassandra to start.
   bulk copy write identical cells for the same payment: the copy can overlap the dual writes, and a card can be
   copied again, with no harm and no duplicates. This is the one design decision that made the rest simple.
 - **Dual write:** Cassandra first (still the system of record), then Bigtable; a failed Bigtable write does not
-  fail the payment, it is logged for repair. From the laptop: 20 to 42 ms a payment for both writes together
+  fail the payment, it is logged for repair. From the laptop: 26 to 42 ms a payment for both writes together
   (Cassandra alone: 2 ms; the Bigtable round trip from the laptop is most of it).
 - **Bulk copy:** a full-table read of Cassandra in token order (fetch size 500), written in batches of 500 with
   `bulk_mutate_rows`: 3,066 rows in 7 batches in 1.2 to 1.3 s (about 2,400 rows a second from a laptop container).
@@ -496,7 +496,7 @@ recorded run took 125 s in all, 63 s of it waiting for Cassandra to start.
   nothing lost, because writes were still dual. After `writes: bigtable` (16 Dec) Cassandra fell behind on every
   card (12 of 12 DIFFERENT): from that point a rollback needs a copy back. That is the point of no return the
   chapter should name.
-- Reading the latest 5 from Bigtable took 365 to 387 ms in the container, but that includes creating the client
+- Reading the latest 5 from Bigtable took 368 to 402 ms in the container, but that includes creating the client
   and its channel; Cassandra in the next container answered in 3 to 5 ms. Not a fair latency comparison; the
   chapter should not quote it as one.
 - **Described, not run (phrases checked on the raw pages in the run):** the Dataflow template "Cassandra to
@@ -678,7 +678,7 @@ run ends with the listing that proves it (`labs/ch31/teardown.sh` does the same 
   inherit the garbage collection policies of the source table." The runbook step after a restore: set the GC rules
   (and protection) again, from the schema workflow of Part 4, before the table takes writes.
 - Not run on the free instance (one cluster, no replication): a lost cluster and failover (chapter 19's paid
-  session), and a hotspot (chapter 21). The chapter's bad day has three drills here, not five.
+  session), and a hotspot (chapters 5 and 20: the single node reached 100% CPU but the hot tablets list stayed empty). The chapter's bad day has three drills here, not five.
 
 ## Chapter 21: performance and load testing
 
@@ -766,10 +766,10 @@ run ends with the listing that proves it (`labs/ch31/teardown.sh` does the same 
 - **The metrics through the API** (rowkey-lab, last 6 hours): cluster CPU and hottest node (102.8% during the
   lab's own hotspot), storage utilisation 0.04%, bytes used per table, server latencies per method with request
   counts, error counts by code, materialized view delay (66 s), and the `query_type` metrics: rows scanned
-  against rows returned per kind of request. The lab's filtered scans show as `QUERY_TYPE_SPARSE_READ`, 893
-  million rows scanned for 36,298 returned: the waste a filter hides.
+  against rows returned per kind of request. The lab's filtered scans show as `QUERY_TYPE_SPARSE_READ`, 1,994,822,433
+  rows scanned for 38,435 returned (recorded run): the waste a filter hides.
 - **Request stats** (`REQUEST_STATS_FULL`): one card's prefix scan saw 278 rows and returned 278; a whole-table
-  scan for status = declined saw 54,218 rows to return 2,121 (101.6 ms on the server); the same filter on one
+  scan for status = declined saw 54,218 rows to return 2,121 (98.6 ms on the server); the same filter on one
   card saw 278 for 16 (1.6 ms). The whole table "saw" 54,218 rows although it holds 53,924 payments: deleted
   rows not yet compacted away.
 - **Metrics outlive the instance:** the chapter 19 instance, deleted, still answers in Cloud Monitoring:
