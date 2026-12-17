@@ -179,7 +179,7 @@ All writes go to card 0000 (not one of the 200) and a scratch table; both are re
 
 - Point read of one payment and `row_exists`: about 20 ms (the round trip). A missing key returns `None`.
 - 20 profiles in one request (`ReadRowsQuery(row_keys=[...])`): about 22 ms. The same 20 as 20 requests: about
-  440 to 490 ms. Rows come back in key order, not in the order asked.
+  410 to 490 ms. Rows come back in key order, not in the order asked.
 - Prefix scan of one card (278 rows, 1,946 cells): about 31 ms. One week of that card (19 rows): about 20 ms.
   Latest 10: about 20 ms.
 - With the reversed-time key a date range runs backwards: start key = just after the END of the period.
@@ -206,3 +206,35 @@ All writes go to card 0000 (not one of the 200) and a scratch table; both are re
 - Paging rows: `limit=100`, next page from the last key with `start_is_inclusive=False` (3 pages: 100, 100, 78).
   Paging cells in one wide row (278 columns): `ColumnRangeFilter(start_qualifier=last, inclusive_start=False)`
   chained with `CellsRowLimitFilter(100)`.
+
+## Chapter 11: SQL on Bigtable
+
+- Shape of every table in SQL: `_key Bytes`, then one `Map<Bytes,Bytes>` per family. `SELECT amount` is refused
+  (`Unrecognized name: amount [at 1:8]`): columns live inside the family map, `tx['amount']`.
+- Casts: `CAST(tx['merchant'] AS STRING)`, `TO_INT64(tx['amount'])` for the big-endian pence. A text number needs
+  two casts: `CAST(CAST(risk['score'] AS STRING) AS FLOAT64)`; one is refused: `Invalid cast from BYTES to FLOAT64`.
+- The key in WHERE: `=`, `STARTS_WITH(_key, b'...')`, `LIKE 'card#1042#%'`, `>=` and `<`. `ORDER BY _key DESC
+  LIMIT n` works (this is the reverse scan from Python today). The reversed time comes back with
+  `TIMESTAMP_MILLIS(9999999999999 - CAST(SPLIT(CAST(_key AS STRING), '#')[OFFSET(2)] AS INT64))`.
+- Versions: the default is the latest cell. `card_profile(with_history => TRUE)` returns each column as an array
+  of (timestamp, value); `latest_n => 2` limits it; `as_of => TIMESTAMP(...)` reads the value as it was;
+  `UNPACK((...))` gives one row per version with a `_timestamp` column.
+- Aggregates work, also `COUNT(DISTINCT ...)`, `ROUND(AVG(...))`, and a window function (`RANK() OVER`).
+  Totals: 53,924 payments, 40 merchants, 132,158,142 pence; 51,803 approved and 2,121 declined.
+- **Refused, exact text:** INSERT `Statement not supported: InsertStatement [at 1:1]` (UPDATE, DELETE and CREATE
+  TABLE the same with their own statement name); JOIN `Unsupported syntax JOIN`; a comma join `Unsupported syntax
+  ,`; a subquery in WHERE `Subqueries are not supported`; UNION ALL `Unsupported syntax SELECT ... UNION ALL
+  SELECT ...`; `WITH clause is not supported`.
+- **Accepted, against the research notes:** a query in the FROM clause
+  (`SELECT * FROM (SELECT _key, ... FROM payments) WHERE pence > 100000`). "No subqueries" is too strong: say
+  "no subqueries in WHERE or SELECT".
+- Parameters: `parameters={"prefix": b"card#1042#", "pence": 5000, "status": "approved"}`; types are inferred from
+  the Python values. `None` needs a type: `ParameterTypeInferenceFailed: Cannot infer type of None, please provide
+  the type manually.`; with `parameter_types={"key": SqlType.Bytes()}` it runs.
+- A result row is a `QueryResultRow`: `row["name"]`, `row[0]` and `row.fields` (a list of pairs). It has no
+  `.items()`. Column types are in `result.metadata.columns` after the rows are read.
+- Measured (the calls take turns): one payment by key 25 ms through the data API, 54 ms through SQL; latest 10
+  of a card 24 ms against 63 ms. The client prepares the query and then runs it on each `execute_query` call,
+  two requests. Count of one card 65 ms; totals by merchant over all 53,924 rows about 0.85 s. SQL is for the
+  questions the key does not answer directly, not for the serving path.
+- The step on versions writes three scores for card 0000 into `card_profile` and deletes the row afterwards.

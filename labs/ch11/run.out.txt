@@ -1,0 +1,120 @@
+
+== 1. the shape of a table in SQL: the key, and a map for each family
+  SELECT * FROM payments LIMIT 2
+      _key=b'card#1042#8202544563173'  tx={b'amount': b'\x00\x00\x00\x00\x00\x00\x01y', b'channel': b'online', b'country': b'GB', b'currency': b'GBP', b'mcc': b'5732', b'merchant': b'm-007', b'status': b'declined'}
+      _key=b'card#1042#8202599479050'  tx={b'amount': b'\x00\x00\x00\x00\x00\x00\x04W', b'channel': b'contactless', b'country': b'GB', b'currency': b'GBP', b'mcc': b'5732', b'merchant': b'm-007', b'status': b'approved'}
+  the columns of that result and their types:
+      _key Bytes, tx Map<Bytes,Bytes>
+  every table has the same shape in SQL: _key, then one MAP column for each family.
+
+== 2. columns out of the maps, and casts (one refusal is expected)
+  SELECT _key, CAST(tx['merchant'] AS STRING) AS merchant, TO_INT64(tx['amount']) AS pence, CAST(tx['status'] AS STRING) AS status FROM payments LIMIT 3
+      _key=b'card#1042#8202544563173'  merchant=m-007  pence=377  status=declined
+      _key=b'card#1042#8202599479050'  merchant=m-007  pence=1111  status=approved
+      _key=b'card#1042#8202677852243'  merchant=m-001  pence=2386  status=approved
+  without the casts everything is BYTES; and a text score is not a number until it is cast twice:
+  SELECT risk['score'] AS raw, CAST(CAST(risk['score'] AS STRING) AS FLOAT64) AS score FROM card_profile WHERE _key = b'card#1042'
+      raw=b'0.24'  score=0.24
+  SELECT CAST(risk['score'] AS FLOAT64) AS score FROM card_profile WHERE _key = b'card#1042'
+      REFUSED: InvalidArgument: Invalid cast from BYTES to FLOAT64 [at 1:13]
+  the key is bytes too; its parts come out with string functions. The reversed time, turned back into a time:
+  SELECT SPLIT(CAST(_key AS STRING), '#')[OFFSET(1)] AS card, TIMESTAMP_MILLIS(9999999999999 - CAST(SPLIT(CAST(_key AS STRING), '#')[OFFSET(2)] AS INT64)) AS paid_at, TO_INT64(tx['amount']) AS pence FROM payments WHERE _key LIKE 'card#1042#%' LIMIT 3
+      card=1042  paid_at=2026-12-16 21:10:36  pence=377
+      card=1042  paid_at=2026-12-16 05:55:20  pence=1111
+      card=1042  paid_at=2026-12-15 08:09:07  pence=2386
+
+== 3. the key in the WHERE clause: one row, a prefix, a range
+  SELECT _key FROM payments WHERE _key = b'card#1042#8202544563173'
+      _key=b'card#1042#8202544563173'
+  SELECT _key FROM payments WHERE STARTS_WITH(_key, b'card#1042#') LIMIT 2
+      _key=b'card#1042#8202544563173'
+      _key=b'card#1042#8202599479050'
+  SELECT COUNT(*) AS payments FROM payments WHERE _key LIKE 'card#1042#%'
+      payments=278
+  SELECT COUNT(*) AS payments FROM payments WHERE _key >= b'card#1042#8203312000000' AND _key < b'card#1042#8203916800000'
+      payments=19
+  (that last range is 1 to 7 December for card 1042, as in chapter 10)
+  SELECT _key FROM payments WHERE _key LIKE 'card#1042#%' ORDER BY _key DESC LIMIT 2
+      _key=b'card#1042#8210297276079'
+      _key=b'card#1042#8210277616750'
+
+== 4. versions: the latest by default, history when asked
+  card 0000 was given three risk scores: 00:00, 01:00 and 02:00 on 17 December
+  SELECT _key, risk['score'] AS score FROM card_profile WHERE _key = b'card#0000'
+      _key=b'card#0000'  score=b'0.91'
+  SELECT _key, risk['score'] AS score FROM card_profile(with_history => TRUE) WHERE _key = b'card#0000'
+      _key=b'card#0000'  score=[(2026-12-17 02:00:00, b'0.91'), (2026-12-17 01:00:00, b'0.35'), (2026-12-17 00:00:00, b'0.10')]
+  SELECT risk['score'] AS score FROM card_profile(with_history => TRUE, latest_n => 2) WHERE _key = b'card#0000'
+      score=[(2026-12-17 02:00:00, b'0.91'), (2026-12-17 01:00:00, b'0.35')]
+  SELECT risk['score'] AS score FROM card_profile(as_of => TIMESTAMP('2026-12-17 01:30:00+00')) WHERE _key = b'card#0000'
+      score=b'0.35'
+  one row for each version (UNPACK adds _timestamp):
+  SELECT _timestamp, CAST(score AS STRING) AS score FROM UNPACK(( SELECT _key, risk['score'] AS score FROM card_profile(with_history => TRUE) WHERE _key = b'card#0000')) ORDER BY _timestamp
+      _timestamp=2026-12-17 00:00:00  score=0.10
+      _timestamp=2026-12-17 01:00:00  score=0.35
+      _timestamp=2026-12-17 02:00:00  score=0.91
+
+== 5. aggregates
+  SELECT COUNT(*) AS payments, COUNT(DISTINCT CAST(tx['merchant'] AS STRING)) AS merchants, SUM(TO_INT64(tx['amount'])) AS pence FROM payments
+      payments=53924  merchants=40  pence=132158142
+  SELECT CAST(tx['status'] AS STRING) AS status, COUNT(*) AS payments, ROUND(AVG(TO_INT64(tx['amount'])) / 100, 2) AS average_pounds FROM payments GROUP BY status ORDER BY payments DESC
+      status=approved  payments=51803  average_pounds=24.48
+      status=declined  payments=2121  average_pounds=25.11
+  SELECT CAST(tx['merchant'] AS STRING) AS merchant, COUNT(*) AS payments, SUM(TO_INT64(tx['amount'])) AS pence FROM payments WHERE CAST(tx['status'] AS STRING) = 'approved' GROUP BY merchant ORDER BY pence DESC LIMIT 3
+      merchant=m-030  payments=1338  pence=3472514
+      merchant=m-031  payments=1309  pence=3469967
+      merchant=m-004  payments=1317  pence=3413048
+  SELECT CAST(tx['merchant'] AS STRING) AS merchant, COUNT(*) AS payments, RANK() OVER (ORDER BY COUNT(*) DESC) AS place FROM payments GROUP BY merchant ORDER BY place LIMIT 3
+      merchant=m-036  payments=1409  place=1
+      merchant=m-019  payments=1400  place=2
+      merchant=m-030  payments=1398  place=3
+
+== 6. what SQL on Bigtable refuses (every refusal here is expected)
+  INSERT INTO payments (_key) VALUES ('card#0000#1')
+      REFUSED: InvalidArgument: Statement not supported: InsertStatement [at 1:1]
+  UPDATE payments SET tx = NULL WHERE TRUE
+      REFUSED: InvalidArgument: Statement not supported: UpdateStatement [at 1:1]
+  DELETE FROM payments WHERE TRUE
+      REFUSED: InvalidArgument: Statement not supported: DeleteStatement [at 1:1]
+  CREATE TABLE refunds (id INT64)
+      REFUSED: InvalidArgument: Statement not supported: CreateTableStatement [at 1:1]
+  SELECT p._key FROM payments AS p JOIN card_profile AS c ON c._key = p._key LIMIT 1
+      REFUSED: InvalidArgument: Unsupported syntax JOIN
+  SELECT p._key FROM payments AS p, card_profile AS c LIMIT 1
+      REFUSED: InvalidArgument: Unsupported syntax ,
+  SELECT _key FROM payments WHERE _key IN (SELECT _key FROM card_profile) LIMIT 1
+      REFUSED: InvalidArgument: Subqueries are not supported
+  SELECT _key FROM payments UNION ALL SELECT _key FROM card_profile
+      REFUSED: InvalidArgument: Unsupported syntax SELECT _key FROM payments UNION ALL SELECT _key FROM card_profile
+  WITH big AS (SELECT _key FROM payments) SELECT * FROM big LIMIT 1
+      REFUSED: InvalidArgument: WITH clause is not supported
+  SELECT amount FROM payments LIMIT 1
+      REFUSED: InvalidArgument: Unrecognized name: amount [at 1:8]
+  accepted, although it looks like a subquery: a query in the FROM clause
+  SELECT * FROM (SELECT _key, TO_INT64(tx['amount']) AS pence FROM payments) WHERE pence > 100000 LIMIT 2
+      _key=b'card#2718#8206344412686'  pence=124752
+
+== 7. parameters (one refusal is expected)
+  SELECT COUNT(*) AS payments FROM payments WHERE STARTS_WITH(_key, @prefix) AND TO_INT64(tx['amount']) >= @pence AND CAST(tx['status'] AS STRING) = @status
+      with @prefix = b'card#1042#', @pence = 5000, @status = 'approved'
+      payments=22
+  SELECT COUNT(*) AS payments FROM payments WHERE STARTS_WITH(_key, @prefix) AND TO_INT64(tx['amount']) >= @pence AND CAST(tx['status'] AS STRING) = @status
+      with @prefix = b'card#2718#', @pence = 5000, @status = 'approved'
+      payments=35
+  the types come from the Python values (bytes, int, str). A None has no type, so say it:
+  SELECT _key FROM payments WHERE _key = @key
+      with @key = None
+      REFUSED: ParameterTypeInferenceFailed: Cannot infer type of None, please provide the type manually.
+  SELECT COUNT(*) AS matches FROM payments WHERE _key = @key
+      with @key = None
+      matches=0
+  never build the text yourself: a card id typed by a user goes in as a parameter, and cannot change the query.
+
+== 8. SQL next to the data API, measured
+  one payment by key        data API             median    24.6 ms   p95    32.9 ms   (50 runs)
+  one payment by key        SQL                  median    53.9 ms   p95    68.4 ms   (50 runs)
+  latest 10 of a card       data API             median    24.2 ms   p95    31.6 ms   (50 runs)
+  latest 10 of a card       SQL                  median    62.7 ms   p95    74.3 ms   (50 runs)
+  (each execute_query here is two calls to the service: prepare the query, then run it)
+  count one card (278 rows)             SQL      median    65.2 ms   p95    76.2 ms   (10 runs)
+  totals by merchant, all 53,924 rows   SQL      median   883.4 ms   p95   956.9 ms   (10 runs)
