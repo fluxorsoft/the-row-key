@@ -380,3 +380,80 @@ each node for at least one hour, so a session is planned to fit in one hour.
   figures to re-check: the documentation pages could not be read from this machine on the day.
 - Enterprise Plus and the in-memory tier: not set on this instance (see chapter 21).
 
+## Chapter 29: Bigtable for Cassandra users
+
+The recorded run (`labs/ch29/run.out.txt`) used three containers on a Docker network `rowkey-net`: a Cassandra 4.1
+node (heap 512 MB, memory limit 1.5 GB), the proxy (limit 256 MB) and a Python 3.11 client (limit 512 MB). All are
+removed at the end, with the proxy's three tables on the instance (`cql_payments`, `cql_counts`, `schema_mapping`),
+also when a step fails (a trap). The whole lab takes about 2.5 minutes.
+
+- **The proxy image.** `labs/ch29/docker/build_proxy.sh` clones Google's repository at commit d552c21 (proxy
+  v0.2.3, the spike's version) and builds it in 1 min 44 s with golang 1.25 (the project's own Dockerfile pins
+  1.24.0 and fails: go.mod asks for 1.25). Unlike the spike's build, no CA bundle is baked into the image: it is a
+  build secret for `go mod download` and is mounted at run time (`SSL_CERT_FILE`).
+- The proxy answered CQL 2 to 14 s after `docker run`; Cassandra 4.1 took 49 to 71 s. On start the proxy creates
+  `schema_mapping` (family `cf`, no GC rule, deletion protection off): it needs table-create rights.
+- **Cassandra 4.1 ships with materialized views switched off** (`materialized_views_enabled: false`, they are
+  experimental): `Materialized views are disabled. Enable in cassandra.yaml to use.` The lab switches them on so
+  the comparison is fair. A Cassandra materialized view also blocks `ALTER TABLE ... DROP` on its base table
+  (`Cannot drop column x_int on base table cql_payments with materialized views`): the lab drops it straight away.
+- cqlsh 4.1.12 against the proxy warns `cqlsh was built against 4.1.12, but this server is 4.0.0.6816`, then works
+  (`DESCRIBE KEYSPACES`: fernhollow and the system keyspaces; a SELECT).
+- The Python driver sends `CALL InsightsRpc.reportInsight(...)` when it connects; the proxy logs it as an error
+  (`unsupported query type`). Harmless, but it is in the proxy's log on every connection.
+- **The same application, two servers** (only the host name differs): 22 payments of card 1042 written in
+  batches of 10 on both. Range on the clustering column, count and sum: identical (22 payments, 38,363 pence).
+  `LIMIT 3` on the table declared `CLUSTERING ORDER BY (paid_at DESC)`: Cassandra returned 16 Dec 21:10, 16 Dec
+  05:55, 15 Dec 08:09; the proxy returned the three OLDEST (10 Dec 14:17, 14:18, 16:59). `ORDER BY paid_at DESC
+  LIMIT 1` written in the query gives the newest on both: that is the fix to tell readers.
+- **Works the same (22 checks):** ALTER TABLE ADD and DROP, UPDATE, add to a set, a batch of two prepared
+  INSERTs, INSERT IF NOT EXISTS on an existing row (`[applied]` False on both), count and sum GROUP BY the
+  partition key, a filter with ALLOW FILTERING, DELETE of a row, a counter table and increments, columns of type
+  int, double, boolean, uuid, blob, list<text>, map<text, bigint>, INSERT USING TIMESTAMP (WRITETIME returns the
+  given value on both), ORDER BY DESC with LIMIT 1, writes at ONE, LOCAL_QUORUM, ALL and EACH_QUORUM.
+- **Refused by the proxy (14), exact messages:**
+  - CREATE KEYSPACE / CREATE INDEX / CREATE MATERIALIZED VIEW / CREATE TYPE: `parsing error: mismatched input
+    'KEYSPACE' expecting 'TABLE'` (and 'INDEX', 'MATERIALIZED', 'TYPE'): the parser knows only CREATE TABLE.
+  - `DELETE ... USING TIMESTAMP`: `delete USING TIMESTAMP not supported yet`.
+  - Column types decimal, date, smallint, tinyint, varint, frozen<list<text>>: `column type 'decimal' is not
+    supported` (and so on); time, inet, duration: `unknown data type name: 'time'`. Cassandra accepted all nine.
+- **Accepted by the proxy, different result (5):**
+  - `INSERT ... USING TTL 5`, read 8 s later: Cassandra 0 rows, proxy 1 row (still there in the Bigtable read
+    afterwards, with an ordinary cell timestamp). No error, no expiry.
+  - LIMIT on a DESC table: the oldest rows (above).
+  - `UPDATE ... IF amount_pence = 320`: both applied the change, but Cassandra returns the `[applied]` row (True)
+    and the proxy returns NO row at all, so code that checks the result of a conditional update has nothing to
+    check. (The spike printed the same empty result but did not call it out.)
+  - A filter on a non-key column without ALLOW FILTERING: Cassandra refuses (`Cannot execute this query as it
+    might involve data filtering ...`); the proxy runs it, as a scan.
+  - A write at consistency THREE: Cassandra (one node) refuses (`Cannot achieve consistency level THREE`,
+    required_replicas 3); the proxy accepts. Every consistency level is accepted and means nothing to the proxy.
+- **TRUNCATE**, as in the spike: `ValueError: Invalid shape in axis 0: 0.` in the driver, the connection is then
+  defunct (`NoHostAvailable ... Connection ... is defunct`); a new connection shows 0 rows: the truncate itself
+  worked.
+- **How the proxy stores a CQL table** (new since the spike, which did not look at it): the Bigtable table has a
+  **row key schema**, a struct `card_id (string) + paid_at (timestamp)` with ordered-code bytes. The key bytes
+  are `1042`, the separator `00 01`, then the timestamp in microseconds (`b'1042\x00\x01\xff\x06bH;J\xb8\xc0'`), so
+  rows sort oldest first whatever the CQL table says. Because of the schema, GoogleSQL sees `card_id` and `paid_at`
+  as columns: `SELECT card_id, paid_at, TO_INT64(cf1['amount_pence']) ... ORDER BY paid_at DESC LIMIT 3` returned
+  the newest three. Regular columns are cells in family `cf1` (bigint as 8-byte big-endian), every row also has an
+  empty-qualifier cell in `cf1` (a row marker), each collection column is its own family (`tags`), and a counter
+  column becomes its own **aggregate SUM family** (`payments`, empty qualifier, value 2 after two increments).
+  `schema_mapping` holds one row per CQL column, key `<table>#<column>`, with ColumnType, KeyType
+  (partition_key, clustering, regular), PK_Precedence and IsCollection.
+- **A dropped collection column leaves its family behind.** After `ALTER TABLE ... ADD x list<text>` then `DROP x`
+  (and the same for a map), the families `x_listtext` and `x_maptextbigin` were still on the Bigtable table, with no
+  row in schema_mapping. Scalar columns leave nothing (they are qualifiers in cf1).
+- A CQL table is a Bigtable table of the same name in the instance, and DROP TABLE through the proxy deletes it.
+  The lab names its tables `cql_...` so that nothing can touch `payments`. Not tested on purpose: what the proxy
+  does with a CQL statement naming a Bigtable table it did not create.
+- **Sizing figures, read on the raw page** (`cloud-bigtable-for-cassandra-users.md.txt`, fetched with curl in the
+  run, 2026-12-17): SSD 5 TB a node, plan on 3.5 TB (5 TB x 0.70); compute: sustained reads plus writes / 10,000 a
+  node, more for low latency; nodes = the larger of the two; if in doubt, one node per Cassandra machine; HDD 16 TB
+  a node but about 500 rows read a second; several data centres: one cluster each, each taking all writes and the
+  reads of at least two data centres. All six phrases were found on the page in the recorded run. Worked
+  examples: 6 machines, RF 3, 7.2 TB, 18,000 reads + 9,000 writes a second -> 3 SSD nodes (compute-bound); the
+  same with a second data centre -> 4 nodes per cluster; a 36 TB archive with little traffic -> 4 nodes
+  (storage-bound).
+- Not shown: the proxy's behaviour under load, several proxies sharing one instance (schema changes are not
+  propagated between proxies, per the documentation), and the Java client (Linux and macOS only).

@@ -1,0 +1,209 @@
+
+== 0. the containers: a Cassandra 4.1 node, and the proxy pointed at the instance (keyspace fernhollow)
+rowkey-proxy  rowkey-cassandra-proxy:lab  Up Less than a second
+rowkey-cassandra  cassandra:4.1  Up 1 second
+rowkey-proxy answers CQL (13 s after the wait began)
+rowkey-cassandra answers CQL (50 s after the wait began)
+tables on the instance now (the proxy made schema_mapping when it started): card_profile ch13_gc payments schema_mapping weather-data 
+
+== 1. a clean start, then the keyspace: Cassandra needs one created; on the proxy the instance is the keyspace
+rowkey-cassandra: the lab's CQL tables dropped (if they were there)
+rowkey-proxy: the lab's CQL tables dropped (if they were there)
+cqlsh against the proxy: DESCRIBE KEYSPACES
+WARNING: cqlsh was built against 4.1.12, but this server is 4.0.0.6816. All features may not work! fernhollow system system_schema system_virtual_schema 
+
+== 2. the same CQL application, first against Cassandra
+wrote 22 payments of card 1042 (10 to 16 Dec) in 0.0 s
+the latest 3 payments (LIMIT 3: the table says newest first):
+    2026-12-16 21:10, 377, m-007
+    2026-12-16 05:55, 1111, m-007
+    2026-12-15 08:09, 2386, m-001
+payments on 14 Dec (a range on the clustering column):
+    2026-12-14 12:07, 803, m-018
+    2026-12-14 08:26, 1187, m-040
+    2026-12-14 07:10, 1567, m-015
+count and total for the week:
+    22, 38363
+the first row returned is the newest payment: YES
+
+== 3. ... then against the proxy, unchanged: only the host name differs
+wrote 22 payments of card 1042 (10 to 16 Dec) in 0.1 s
+the latest 3 payments (LIMIT 3: the table says newest first):
+    2026-12-10 14:17, 4425, m-022
+    2026-12-10 14:18, 3152, m-020
+    2026-12-10 16:59, 255, m-019
+payments on 14 Dec (a range on the clustering column):
+    2026-12-14 07:10, 1567, m-015
+    2026-12-14 08:26, 1187, m-040
+    2026-12-14 12:07, 803, m-018
+count and total for the week:
+    22, 38363
+the first row returned is the newest payment: NO (the newest is 2026-12-16 21:10)
+cqlsh against the proxy:
+WARNING: cqlsh was built against 4.1.12, but this server is 4.0.0.6816.  All features may not work!
+
+ card_id | paid_at                         | amount_pence
+---------+---------------------------------+--------------
+    1042 | 2026-12-10 14:17:12.184000+0000 |         4425
+    1042 | 2026-12-10 14:18:44.704000+0000 |         3152
+
+(2 rows)
+
+== 4. the same statements sent to both servers (refusals are expected)
+-- statements
+  CREATE KEYSPACE                                 cassandra ok
+                                                  proxy     REFUSED: InvalidRequest: parsing error: mismatched input 'KEYSPACE' expecting 'TABLE', mismatched input 'WITH' expecting '('
+  ALTER TABLE ADD, then DROP                      both      ok
+  UPDATE one column                               both      ok
+  add to a set (a collection)                     both      ok: [(SortedSet(['travel']),)]
+  a batch of two prepared INSERTs                 both      ok: [(2,)]
+  INSERT ... IF NOT EXISTS on an existing row     both      ok: [False]
+  UPDATE ... IF amount_pence = 320, then read     cassandra ok: [applied] row: [True], amount now 321
+                                                  proxy     ok: [applied] row: none, amount now 321
+  count and sum, GROUP BY the partition key       both      ok: [('2718', 2, 4821)]
+  filter on a non-key column, no ALLOW FILTERING  cassandra REFUSED: InvalidRequest: Cannot execute this query as it might involve data filtering and thus may have unpredictable performance. If you want to
+                                                  proxy     ok: 1 rows
+  the same with ALLOW FILTERING                   both      ok: 1 rows
+  DELETE one row                                  both      ok: [(1,)]
+  DELETE ... USING TIMESTAMP                      cassandra ok
+                                                  proxy     REFUSED: InvalidRequest: delete USING TIMESTAMP not supported yet
+  a counter table and an increment                both      ok: [(2,)]
+  CREATE INDEX (dropped again)                    cassandra ok
+                                                  proxy     REFUSED: InvalidRequest: parsing error: mismatched input 'INDEX' expecting 'TABLE', mismatched input 'ON' expecting '(', extraneous input '.' exp
+  CREATE MATERIALIZED VIEW (dropped again)        cassandra ok
+                                                  proxy     REFUSED: InvalidRequest: parsing error: mismatched input 'MATERIALIZED' expecting 'TABLE', mismatched input 'AS' expecting '(', extraneous input 
+  CREATE TYPE (a user-defined type)               cassandra ok
+                                                  proxy     REFUSED: InvalidRequest: parsing error: mismatched input 'TYPE' expecting 'TABLE'
+-- column types (ALTER TABLE ADD, dropped again when accepted)
+  int                accepted by both
+  double             accepted by both
+  boolean            accepted by both
+  uuid               accepted by both
+  blob               accepted by both
+  list<text>         accepted by both
+  map<text, bigint>  accepted by both
+  decimal            cassandra ok, proxy REFUSED: InvalidRequest: column type 'decimal' is not supported
+  date               cassandra ok, proxy REFUSED: InvalidRequest: column type 'date' is not supported
+  time               cassandra ok, proxy REFUSED: InvalidRequest: unknown data type name: 'time'
+  inet               cassandra ok, proxy REFUSED: InvalidRequest: unknown data type name: 'inet'
+  smallint           cassandra ok, proxy REFUSED: InvalidRequest: column type 'smallint' is not supported
+  tinyint            cassandra ok, proxy REFUSED: InvalidRequest: column type 'tinyint' is not supported
+  varint             cassandra ok, proxy REFUSED: InvalidRequest: column type 'varint' is not supported
+  duration           cassandra ok, proxy REFUSED: InvalidRequest: unknown data type name: 'duration'
+  frozen<list<text>> cassandra ok, proxy REFUSED: InvalidRequest: column type 'frozen<list<text>>' is not supported
+-- accepted, but does it do what Cassandra does?
+  INSERT ... USING TTL 5, read 8 s later          cassandra ok: [(0,)]
+                                                  proxy     ok: [(1,)]
+  INSERT ... USING TIMESTAMP, then WRITETIME()    both      ok: [(1797500000000000,)]
+  LIMIT 1 on a DESC table: which payment?         cassandra ok: 2026-12-16 21:10
+                                                  proxy     ok: 2026-12-10 14:17
+  ORDER BY paid_at DESC, LIMIT 1                  both      ok: 2026-12-16 21:10
+  a write at consistency ONE                      both      ok
+  a write at consistency LOCAL_QUORUM             both      ok
+  a write at consistency ALL                      both      ok
+  a write at consistency THREE                    cassandra REFUSED: NoHostAvailable: Cannot achieve consistency level THREE" info={\'consistency\': \'THREE\', \'required_replicas\': 3, \'alive_replicas\': 
+                                                  proxy     ok
+  a write at consistency EACH_QUORUM              both      ok
+
+WORKS THE SAME (22): ALTER TABLE ADD, then DROP; UPDATE one column; add to a set (a collection); a batch of two prepared INSERTs; INSERT ... IF NOT EXISTS on an existing row; count and sum, GROUP BY the partition key; the same with ALLOW FILTERING; DELETE one row; a counter table and an increment; a column of type int; a column of type double; a column of type boolean; a column of type uuid; a column of type blob; a column of type list<text>; a column of type map<text, bigint>; INSERT ... USING TIMESTAMP, then WRITETIME(); ORDER BY paid_at DESC, LIMIT 1; a write at consistency ONE; a write at consistency LOCAL_QUORUM; a write at consistency ALL; a write at consistency EACH_QUORUM
+
+REFUSED BY THE PROXY (14): CREATE KEYSPACE; DELETE ... USING TIMESTAMP; CREATE INDEX (dropped again); CREATE MATERIALIZED VIEW (dropped again); CREATE TYPE (a user-defined type); a column of type decimal; a column of type date; a column of type time; a column of type inet; a column of type smallint; a column of type tinyint; a column of type varint; a column of type duration; a column of type frozen<list<text>>
+
+ACCEPTED BY THE PROXY, DIFFERENT RESULT (5): UPDATE ... IF amount_pence = 320, then read; filter on a non-key column, no ALLOW FILTERING; INSERT ... USING TTL 5, read 8 s later; LIMIT 1 on a DESC table: which payment?; a write at consistency THREE
+
+== 5. how the proxy stores the CQL tables in Bigtable: the Python clients
+-- the tables the proxy made, as the admin API describes them
+cql_payments    families cf1: keep 1 version(s), tags: keep 1 version(s), x_listtext: keep 1 version(s), x_maptextbigin: keep 1 version(s)
+                row key schema: card_id (string) + paid_at (timestamp), ordered-code bytes; deletion protection off
+cql_counts      families cf1: keep 1 version(s), payments: aggregate (SUM of 64-bit integers)
+                row key schema: card_id (string), ordered-code bytes; deletion protection off
+schema_mapping  families cf: no GC rule
+                row key schema: none (plain bytes); deletion protection off
+
+-- the first row of card 1042 (data API: the row key is bytes)
+key b'1042\x00\x01\xff\x06bH;J\xb8\xc0'
+    cf1:(empty)       = ''             timestamp 1797529328475000
+    cf1:amount_pence  = 4425           timestamp 1797529328475000
+    cf1:channel       = 'contactless'  timestamp 1797529328475000
+    cf1:merchant      = 'm-022'        timestamp 1797529328475000
+    cf1:status        = 'approved'     timestamp 1797529328475000
+
+-- the same table through GoogleSQL: the key's parts are columns, so ORDER BY can put newest first
+    SELECT card_id, paid_at, TO_INT64(cf1['amount_pence']) AS amount_pence FROM cql_payments WHERE card_id = '1042' ORDER BY paid_at DESC LIMIT 3
+    1042  2026-12-16 21:10  377
+    1042  2026-12-16 05:55  1111
+    1042  2026-12-15 08:09  2386
+
+-- the rows written USING TTL 5 (card 9000) and USING TIMESTAMP (card 9001), read now
+    card 9000: still there, 2 cells, cell timestamp(s) [1797529348856000]
+    card 9001: still there, 2 cells, cell timestamp(s) [1797500000000000]
+
+-- the counter column, as Bigtable stores it
+    key b'1042': payments:(empty) = 2
+
+-- schema_mapping: the CQL schema, one row per column
+    cql_payments#amount_pence   bigint     regular         precedence 0
+    cql_payments#card_id        text       partition_key   precedence 1
+    cql_payments#channel        text       regular         precedence 0
+    cql_payments#merchant       text       regular         precedence 0
+    cql_payments#paid_at        timestamp  clustering      precedence 2
+    cql_payments#status         text       regular         precedence 0
+    cql_payments#tags           set<text>  regular         precedence 0  collection
+    families of cql_payments with no column in schema_mapping: x_listtext, x_maptextbigin
+
+== 6. ... and the same with cbt
+Family Name		GC Policy		Value Type
+-----------		---------		----------
+cf1			versions() > 1		{}
+tags			versions() > 1		{}
+x_listtext		versions() > 1		{}
+x_maptextbigin		versions() > 1		{}
+----------------------------------------
+1042^@^AM-^?^FbH;JM-8M-@
+  cf1:                                     @ 2026/12/17-17:42:08.475000
+    ""
+  cf1:amount_pence                         @ 2026/12/17-17:42:08.475000
+    "\x00\x00\x00\x00\x00\x00\x11I"
+  cf1:channel                              @ 2026/12/17-17:42:08.475000
+    "contactless"
+  cf1:merchant                             @ 2026/12/17-17:42:08.475000
+    "m-022"
+  cf1:status                               @ 2026/12/17-17:42:08.475000
+    "approved"
+
+
+== 7. TRUNCATE through the proxy
+before: rows in cql_counts = 1
+FAILED   TRUNCATE fernhollow.cql_counts: ValueError: Invalid shape in axis 0: 0.
+FAILED   the next query on the same connection: NoHostAvailable: ('Unable to complete the operation against any hosts', {<Host: 172.20.0.3:9042 datacenter1>: ConnectionShutdown('Connection to 172.20.0.3:9042 is defunct')})
+a new connection: rows in cql_counts = 0
+
+== 8. sizing: the figures on Google's page today, then the calculator
+found on the page: "capacity of 5 TB"
+found on the page: "by 3.5 TB"
+found on the page: "5 TB * .70"
+found on the page: "divide that metric by 10,000"
+found on the page: "16 TB for each node"
+found on the page: "500 rows read"
+Fernhollow cards (today): 6 Cassandra machines in 1 data centre(s), RF 3
+    storage: 7.2 TB on disk / 3 copies = 2.40 TB of data / 3.5 TB a node = 1 SSD node(s)
+    cluster for london: 27,000 operations/s / 10,000 = 3 node(s) for compute -> 3 SSD node(s) (if in doubt: 6, one per Cassandra machine)
+    HDD instead: 1 node(s) would hold the data, but 18,000 reads/s need 36 HDD nodes at about 500 rows a second each
+
+Fernhollow cards (two data centres): 12 Cassandra machines in 2 data centre(s), RF 3
+    storage: 14.4 TB on disk / 6 copies = 2.40 TB of data / 3.5 TB a node = 1 SSD node(s)
+    cluster for london: 33,000 operations/s / 10,000 = 4 node(s) for compute -> 4 SSD node(s) (if in doubt: 6, one per Cassandra machine)
+    cluster for manchester: 33,000 operations/s / 10,000 = 4 node(s) for compute -> 4 SSD node(s) (if in doubt: 6, one per Cassandra machine)
+    HDD instead: 1 node(s) would hold the data, but 18,000 reads/s need 36 HDD nodes at about 500 rows a second each
+
+Statement archive: 12 Cassandra machines in 1 data centre(s), RF 3
+    storage: 36.0 TB on disk / 3 copies = 12.00 TB of data / 3.5 TB a node = 4 SSD node(s)
+    cluster for london: 2,300 operations/s / 10,000 = 1 node(s) for compute -> 4 SSD node(s) (if in doubt: 12, one per Cassandra machine)
+    HDD instead: 1 node(s) would hold the data, but 800 reads/s need 2 HDD nodes at about 500 rows a second each
+
+
+== 9. remove the lab's CQL tables (through CQL), the proxy's schema_mapping table, and the containers
+rowkey-cassandra: the lab's CQL tables dropped (if they were there)
+rowkey-proxy: the lab's CQL tables dropped (if they were there)
+tables on the instance now: card_profile ch13_gc payments weather-data 
+no rowkey- containers left
