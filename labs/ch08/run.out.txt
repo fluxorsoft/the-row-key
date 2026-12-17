@@ -1,0 +1,63 @@
+
+== 1. two clients, two APIs
+data client   BigtableDataClient           talks to bigtable.googleapis.com:443
+    a table from it can: bulk_mutate_rows, check_and_mutate_row, close, mutate_row, mutations_batcher, read_modify_write_row, read_row, read_rows, read_rows_sharded, read_rows_stream, row_exists, sample_row_keys
+admin client  BaseBigtableTableAdminClient talks to bigtableadmin.googleapis.com:443
+    it can check, create, delete, drop, generate, get, list, modify, undelete, update: tables, column families, authorized views, backups
+admin client  BigtableInstanceAdminClient  talks to bigtableadmin.googleapis.com:443
+    it can create, delete, get, list, update: instances, clusters, app profiles, logical and materialized views
+the data client has no create_table; the admin client has no read_rows. Two APIs, two sets of permissions:
+    data:  bigtable.tables.readRows, bigtable.tables.mutateRows, ...   (role: Bigtable User)
+    admin: bigtable.tables.create, bigtable.tables.update, ...          (role: Bigtable Administrator or a custom one)
+
+== 2. the first call of a new client is the slow one
+create the client and the table object:   1903 ms
+first read:                                384 ms
+each of the next 20 reads (median):         23 ms
+so: make one client when the application starts and keep it; never one per request.
+
+== 3. timeouts and retries: the defaults, and your own
+the defaults of a table object (seconds): the whole operation, and each attempt inside it
+    single-row calls  operation   60   attempt  20   retried on: DeadlineExceeded, ServiceUnavailable
+    read_rows         operation  600   attempt  20   retried on: DeadlineExceeded, ServiceUnavailable, Aborted, Cancelled
+    mutate_rows       operation  600   attempt  60   retried on: DeadlineExceeded, ServiceUnavailable
+a table object with stricter defaults (2 s for a single-row call, 0.5 s an attempt) read card#1042#8202544563173
+one call with its own timeout (3 s): 3 rows
+
+== 4. calls that fail, on purpose (each error is expected)
+1. read all 53,924 payments with 50 ms to do it in:
+    DeadlineExceeded after 0.06 s: operation_timeoutof 0.1s  exceeded
+2. the same with 2 s for the operation and 0.2 s for each attempt (the client retries until the 2 s are gone):
+    DeadlineExceeded after 2.02 s: operation_timeoutof 2.0s  exceeded
+3. a table that does not exist (not retried: trying again cannot help):
+    NotFound after 0.03 s: Not found: projects/your-project-id/instances/rowkey-lab/tables/no_such_table
+4. a column family that does not exist:
+    NotFound after 0.05 s: Error while mutating the row 'card#0000#9999999999998' (projects/your-project-id/instances/rowkey-lab/tables/payments) : Requested column family not found.
+5. an app profile that does not exist:
+    NotFound after 0.03 s: Profile no-such-profile not found.
+
+== 5. an app profile: a named way in, with its own rules
+created app profile ch08-reports: routes to rowkey-lab-c1, single-row transactions NOT allowed
+a read through it works: card#1042, 7 cells
+a conditional write through it (a single-row transaction):
+    FailedPrecondition after 0.06 s: Single-row transactions are not allowed by this app profile
+deleted app profile ch08-reports
+
+== 6. batching: 300 single writes against one bulk request and a batcher
+one request per row (mutate_row):        300 rows in   7.6 s =      40 rows a second
+one request, all rows (bulk_mutate_rows): 5413 rows in   0.6 s =   9,169 rows a second
+a mutations batcher fed row by row:       5413 rows in   0.3 s =  18,131 rows a second
+deleted ch08_batch: True
+
+== 7. the same code against the emulator: start it, run the tests, stop it
+emulator listening on localhost:8086
+tests/test_emulator.py::test_latest_five_are_the_newest PASSED           [ 20%]
+tests/test_emulator.py::test_one_card_does_not_leak_into_another PASSED  [ 40%]
+tests/test_emulator.py::test_conditional_write_only_when_the_row_exists PASSED [ 60%]
+tests/test_emulator.py::test_counter_adds_up PASSED                      [ 80%]
+tests/test_emulator.py::test_missing_family_is_refused PASSED            [100%]
+============================== 5 passed ==============================
+emulator stopped
+
+== 8. the same tests with no emulator: skipped, not failed
+9 passed, 5 skipped

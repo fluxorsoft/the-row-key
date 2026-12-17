@@ -103,3 +103,33 @@ from outside and the chapter must describe it from the documentation, not from t
   before quoting a size.
 - `storage_utilization` has two series: `ssd` and `ssd+infrequent_access` (the second belongs to tiered storage,
   which the labs do not turn on).
+
+## Chapter 8: client libraries
+
+- Two endpoints: the data client talks to `bigtable.googleapis.com`, both admin services to
+  `bigtableadmin.googleapis.com`. In 2.52.0 the table admin class is named `BaseBigtableTableAdminClient`.
+- A new client: about 1.9 s to create the client and the table object (channels opened and warmed), 250 to 420 ms
+  for the first read, about 20 ms for each later read. One client per process, kept.
+- Defaults of a table object (seconds): single-row calls 60 for the operation and 20 an attempt; `read_rows` 600
+  and 20; `mutate_rows` 600 and 60. Retried by default: DeadlineExceeded and ServiceUnavailable (reads also
+  Aborted and Cancelled). They can be set per table object (`get_table(..., default_operation_timeout=...)`) or
+  per call (`operation_timeout=`, `attempt_timeout=`).
+- Exact errors recorded:
+  - 50 ms for a full read: `DeadlineExceeded: operation_timeoutof 0.1s  exceeded` (the missing space and the
+    rounding to 0.1 are the library's own text).
+  - attempts of 0.2 s inside a 2 s operation: retried until `DeadlineExceeded` after 2.02 s.
+  - missing table: `NotFound: Not found: projects/.../tables/no_such_table`, at once, not retried.
+  - missing family: `NotFound: Error while mutating the row '...' (...) : Requested column family not found.`
+  - missing app profile: `NotFound: Profile no-such-profile not found.`
+  - conditional write through a profile without single-row transactions:
+    `FailedPrecondition: Single-row transactions are not allowed by this app profile`.
+- An app profile can be created and deleted on the free instance (no cost). Deleting needs `ignore_warnings`.
+- Batching, one thread, from the laptop: one request per row 42 rows a second (each write is a 20 ms round
+  trip); one `bulk_mutate_rows` request about 9,000 to 10,000 rows a second; a `mutations_batcher` fed row by row
+  about 18,000 to 19,000 rows a second (it sends several requests at once).
+- **Emulator.** The lab starts the emulator binary itself (`<sdk root>/platform/bigtable-emulator/cbtemulator`,
+  the program `gcloud beta emulators bigtable start --host-port=localhost:8086` runs), so that it knows the process
+  id and stops exactly that process. If port 8086 is already in use it starts nothing and skips the tests.
+  `tests/test_emulator.py` has 5 tests (latest five, prefix isolation, conditional write, a SUM counter, a missing
+  family refused): all pass against the emulator in gcloud 560.0.0, and all are skipped when
+  `BIGTABLE_EMULATOR_HOST` is not set (`9 passed, 5 skipped`). No SQL and no views are called against it.
