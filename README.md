@@ -22,5 +22,17 @@ From the repository root, for example: `bash labs/ch03/run.sh 2>&1 | tee my-ch03
 | Path | What it holds |
 |---|---|
 | `labs/chNN/` | The lab for chapter NN: `run.sh`, its Python files, and the recorded `run.out.txt` |
-| `rowkey/` | Shared Python: settings and client helpers |
+| `rowkey/` | Shared Python: settings, client helpers, row keys (`keys.py`), the generated bank data (`data.py`) |
+| `tests/` | Unit tests for the shared Python: `pip install -r requirements-dev.txt`, then `python -m pytest tests` |
+| `docs/design.md` | The card activity store: the questions, the tables, the row keys |
+| `docs/lab-notes.md` | What the live runs showed: surprises, exact errors, measured numbers |
 | `scripts/` | Shared shell helpers, and `check_outputs.sh` (run before every commit) |
+
+## The labs
+
+| Chapter | Lab | What it shows |
+|---|---|---|
+| 3 | `labs/ch03` | A first table with cbt and Python |
+| 4 | `labs/ch04` | Families, columns, cells and versions; sparse rows; everything is bytes; limits tried for real |
+| 5 | `labs/ch05` | Sorted order; where writes land with a time-first key and a card-first key; the key patterns; latest N |
+| 6 | `labs/ch06` | The card store built and loaded (53,924 payments); the bank's questions measured on a tall and a wide design |
