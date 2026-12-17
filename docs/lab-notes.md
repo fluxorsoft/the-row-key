@@ -694,7 +694,7 @@ run ends with the listing that proves it (`labs/ch31/teardown.sh` does the same 
 - **The first paid run was stopped** (18:55 to 19:00): the VM's first reads failed with `PermissionDenied ...
   bigtable.tables.readRows` because the new instance-level grant was not yet in force (chapter 12 measured about
   two minutes). The run now waits until a probe read succeeds: it took 54 s after the VM was ready.
-- **Instance `rowkey-perf`** (one node, SSD, europe-west2-b, CMEK), table `load` pre-split in 16, about 1.5
+- **Instance `rowkey-perf`** (one node, SSD, europe-west2-b, CMEK), table `load` pre-split in 16, about 2.7
   million rows. Recorded run 19:03 to 19:40 UTC; scaled to 3 nodes at 19:18.
 - **One node** (VM: 4 processes x 16 threads, batches of 100): writes 14,642 rows a second (median 407 ms, p95 756
   ms a batch), reads 27,327 rows a second (median 223 ms, p95 339 ms); a mix of single-row reads and writes
