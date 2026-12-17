@@ -1,0 +1,86 @@
+
+== 1. a table with three column families: tx keeps 1 version, risk keeps 3, notes has no rule
+created ch04_cells: True
+Family Name	GC Policy		Value Type
+-----------	---------		----------
+notes		<never>			{}
+risk		versions() > 3		{}
+tx		versions() > 1		{}
+
+== 2. the four words: a row, its families, their columns, and a cell with a timestamp
+row card#1042
+    risk:score     @ 2026-12-14 12:00  b'0.12'
+    tx:amount      @ 2026-12-14 12:00  b'12.50'
+    tx:merchant    @ 2026-12-14 12:00  b'm-001'
+one cell, in full:
+    row key   b'card#1042'
+    family    'risk'
+    column    b'score'
+    timestamp 1797249600000000 (microseconds since 1970)
+    value     b'0.12'
+
+== 3. versions: the same cell written five times with five timestamps
+row card#2718
+    notes:seen     @ 2026-12-17 12:00  b'day-17'
+    notes:seen     @ 2026-12-16 12:00  b'day-16'
+    notes:seen     @ 2026-12-15 12:00  b'day-15'
+    notes:seen     @ 2026-12-14 12:00  b'day-14'
+    notes:seen     @ 2026-12-13 12:00  b'day-13'
+    risk:score     @ 2026-12-17 12:00  b'0.91'
+    risk:score     @ 2026-12-16 12:00  b'0.80'
+    risk:score     @ 2026-12-15 12:00  b'0.35'
+    risk:score     @ 2026-12-14 12:00  b'0.12'
+    risk:score     @ 2026-12-13 12:00  b'0.10'
+    tx:status      @ 2026-12-17 12:00  b'day-17'
+    tx:status      @ 2026-12-16 12:00  b'day-16'
+    tx:status      @ 2026-12-15 12:00  b'day-15'
+    tx:status      @ 2026-12-14 12:00  b'day-14'
+    tx:status      @ 2026-12-13 12:00  b'day-13'
+versions returned: notes 5 (no rule), risk 5 (rule: keep 3), tx 5 (rule: keep 1)
+the same read, asking for the newest version of each column only:
+row card#2718
+    notes:seen     @ 2026-12-17 12:00  b'day-17'
+    risk:score     @ 2026-12-17 12:00  b'0.91'
+    tx:status      @ 2026-12-17 12:00  b'day-17'
+after writing notes:seen again at the same timestamp: 5 versions, newest = b'day-17 (rewritten)'
+
+== 4. sparse rows: each row has only the columns it was given
+card#3141: 1 cell(s): amount
+card#5000: 7 cell(s): amount, basket, channel, country, device, merchant, refund-of
+card#3141 has no 'device' column at all: nothing is stored for it, not even an empty marker.
+a column nobody declared ('refund-of') was accepted: only the FAMILY has to exist.
+a family nobody declared ('offers') is refused: NotFound: Error while mutating the row 'card#3141' (projects/your-project-id/instances/rowkey-lab/tables/ch04_cells) : Requested column family not found.
+
+== 5. everything is bytes: 1250 pence as text and as a 64-bit integer
+amount_int   8 bytes  b'\x00\x00\x00\x00\x00\x00\x04\xe2'
+amount_text  4 bytes  b'1250'
+decoded: text -> '1250', integer -> 1250
+Bigtable does not know which is which. Read the integer as text and you get: \x00\x00\x00\x00\x00\x00\x04\xe2
+sorting, the reason the encoding matters (a value filter compares bytes):
+    as text:    b'900' < b'1250' is False   (wrong for numbers: '9' sorts after '1')
+    as integer: bytes(900) < bytes(1250) is True
+a column name can be any bytes: b'\x00\x00\x00\x00\x015)a' -> a column whose name is 8 raw bytes
+----------------------------------------
+card#6000
+  tx:amount_int                            @ 2026/12/17-12:00:00.000000
+    "\x00\x00\x00\x00\x00\x00\x04\xe2"
+  tx:amount_text                           @ 2026/12/17-12:00:00.000000
+    "1250"
+
+
+== 6. limits, tried for real: what is accepted and what is refused
+accepted  a row key of 4,096 bytes (4 KB, the limit)
+REFUSED   a row key of 4,097 bytes: InvalidArgument: Row keys must be no greater than 4096 bytes in length
+accepted  a column name of 16,384 bytes (16 KB, the limit)
+REFUSED   a column name of 16,385 bytes: InvalidArgument: Error in field 'Mutation list' : Error in element #0 : Column qualifiers must be no greater than 16384 bytes in length
+accepted  a value of 10 MB (the recommended most for one cell)
+REFUSED   an empty row key: InvalidArgument: Row keys must be non-empty
+accepted  an empty value (the cell exists and holds nothing)
+
+== 7. the garbage-collection rules again, then delete the table
+Family Name	GC Policy		Value Type
+-----------	---------		----------
+notes		<never>			{}
+risk		versions() > 3		{}
+tx		versions() > 1		{}
+deleted ch04_cells: True

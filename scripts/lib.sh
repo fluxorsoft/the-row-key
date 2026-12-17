@@ -14,3 +14,8 @@ say() { printf '\n== %s\n' "$*"; }
 py()  { "$PY" -W ignore "$@"; }
 # cbt, pointed at the lab instance; its "creds flag unset" notice is noise
 bt()  { cbt -project "$BT_PROJECT" -instance "$BT_INSTANCE" "$@" 2> >(grep -v "creds flag unset" >&2); }
+# Everything a lab prints goes through this, so a recorded output never carries your project id
+hide_project() {
+  exec > >(sed "s/$BT_PROJECT/your-project-id/g") 2>&1
+  trap 'exec >&- 2>&-; wait' EXIT
+}

@@ -14,3 +14,14 @@ logging.getLogger("google.cloud.bigtable.data._metrics").setLevel(logging.CRITIC
 def data_client(**kwargs) -> BigtableDataClient:
     """A data client for reads and writes (it cannot create or change tables)."""
     return BigtableDataClient(project=PROJECT, **kwargs)
+
+
+def admin_client():
+    """An admin client for tables, column families and views (it is a different API from the data API).
+
+    It gives you the two admin services: .table_admin_client (tables, families, authorized views) and
+    .instance_admin_client (instances, clusters, app profiles, logical and materialized views).
+    """
+    from google.cloud import bigtable
+
+    return bigtable.Client(project=PROJECT, admin=True)
