@@ -62,16 +62,19 @@ if step == "billing":
 
 elif step == "model":
     H = 730  # hours in an average month
-    P = {"node_london": 0.78, "ssd_gb": 0.20, "hdd_gb": 0.026 * 0.78 / 0.65, "backup_gb": 0.026, "hot_backup_gb": 0.12,
-         "replication_gb": 0.12, "spu_hour": 0.845 / 1000}
+    # London (europe-west2) list prices, Enterprise edition, from the pricing page read on 2026-12-17.
+    # Node: per node-hour. Storage, backups and replication: per GiB (2**30 bytes), a month.
+    P = {"node_london": 0.78, "ssd_gb": 0.20, "hdd_gb": 0.031, "backup_gb": 0.031, "hot_backup_gb": 0.1416,
+         "replication_gb": 0.12, "spu_hour": 1.014 / 1000}
+    GiB = 2 ** 30
     # The card store of chapter 18: 5 million cards, 15 million payments a day, 141 bytes a payment on disk
     payments_day, bytes_each, years = 15_000_000, 141, 1
-    stored_gb = payments_day * 365 * years * bytes_each / 1e9
-    written_gb_month = payments_day * 30 * 400 / 1e9    # what replication carries: the writes, about 400 bytes each on the wire
+    stored_gb = payments_day * 365 * years * bytes_each / GiB    # in GiB, the unit the prices use
+    written_gb_month = payments_day * 30 * 400 / GiB    # what replication carries: the writes, about 400 bytes each on the wire
     lines = [
         ("nodes: one cluster, 4 nodes, all month", 4 * H * P["node_london"]),
-        (f"storage: {stored_gb:,.0f} GB on SSD (after {years} year)", stored_gb * P["ssd_gb"]),
-        (f"backups: a daily standard backup kept 7 days, about {stored_gb * 1.1:,.0f} GB stored", stored_gb * 1.1 * P["backup_gb"]),
+        (f"storage: {stored_gb:,.0f} GiB on SSD (after {years} year)", stored_gb * P["ssd_gb"]),
+        (f"backups: a daily standard backup kept 7 days, about {stored_gb * 1.1:,.0f} GiB stored", stored_gb * 1.1 * P["backup_gb"]),
         ("Data Boost: a nightly 2-hour export at 4,000 SPUs", 30 * 2 * 4000 * P["spu_hour"]),
     ]
     base = sum(v for _, v in lines)
@@ -80,7 +83,7 @@ elif step == "model":
         print(f"  {label:<70} USD {v:>9,.2f}")
     print(f"  {'total':<70} USD {base:>9,.2f}")
     repl = 4 * H * P["node_london"] + stored_gb * P["ssd_gb"] + written_gb_month * P["replication_gb"]
-    print(f"\nadd a second region (a replica cluster of 4 nodes, its storage, {written_gb_month:,.0f} GB of replication): + USD {repl:,.2f}")
+    print(f"\nadd a second region (a replica cluster of 4 nodes, its storage, {written_gb_month:,.0f} GiB of replication): + USD {repl:,.2f}")
     print("\nthe levers (each against the one-region total above):")
     auto = (4 * 8 + 2 * 16) / 24   # autoscaling: 4 nodes for the 8 busy hours, 2 for the rest of the day
     levers = [

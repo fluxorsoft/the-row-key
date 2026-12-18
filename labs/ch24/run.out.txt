@@ -46,19 +46,19 @@ the book's services in this project since 2026-12-17 (GBP, the billing account's
 == 2. the card store's monthly bill from list prices, line by line, and the levers
 the card store, one region (London), list prices, a 730-hour month:
   nodes: one cluster, 4 nodes, all month                                 USD  2,277.60
-  storage: 772 GB on SSD (after 1 year)                                  USD    154.40
-  backups: a daily standard backup kept 7 days, about 849 GB stored      USD     22.08
-  Data Boost: a nightly 2-hour export at 4,000 SPUs                      USD    202.80
-  total                                                                  USD  2,656.87
+  storage: 719 GiB on SSD (after 1 year)                                 USD    143.79
+  backups: a daily standard backup kept 7 days, about 791 GiB stored     USD     24.52
+  Data Boost: a nightly 2-hour export at 4,000 SPUs                      USD    243.36
+  total                                                                  USD  2,689.27
 
-add a second region (a replica cluster of 4 nodes, its storage, 180 GB of replication): + USD 2,453.59
+add a second region (a replica cluster of 4 nodes, its storage, 168 GiB of replication): + USD 2,441.51
 
 the levers (each against the one-region total above):
   autoscaling: 2.7 nodes on average in place of 4                                - USD   759.20
   committed use, 1 year (about 20% off nodes)                                    - USD   455.52
   committed use, 3 years (about 40% off nodes)                                   - USD   911.04
-  payments older than 90 days on infrequent-access storage (Preview)             - USD    98.18
-  keep backups 3 days, not 7                                                     - USD    12.62
-  Data Boost replaced by a bigger cluster for the export (2 more nodes, 2 hours a night) - USD   109.20
+  payments older than 90 days on infrequent-access storage (Preview)             - USD    91.54
+  keep backups 3 days, not 7                                                     - USD    14.01
+  Data Boost replaced by a bigger cluster for the export (2 more nodes, 2 hours a night) - USD   149.76
 
 what this model leaves out: network egress to the internet, the client machines, Cloud Monitoring beyond the free metrics, and the free trial credit. Hours: a node is billed for at least one hour.
