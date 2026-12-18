@@ -9,3 +9,14 @@ read 0 h 1 min after the cells were written
     u       (keep 2 version(s) OR keep 1 hour(s))             6           2                     2
     v       (keep 1 version(s) OR keep 30 minute(s))          6           1                     1
 cells older than an hour still served from family a (keep 1 hour): ['reason @ 2 h', 'reason @ 3 h', 'score @ 2 h']
+
+== what ch13_gc returns now, with no read filter
+read at 2026-12-18 16:33 UTC
+read 24 h 1 min after the cells were written
+    family  rule                                       returned  rule keeps  with the read filter
+    a       keep 1 hour(s)                                    3           0                     0
+    i       (keep 2 version(s) AND keep 1 hour(s))            5           4                     4
+    k       keep 1 version(s)                                 2           2                     2
+    u       (keep 2 version(s) OR keep 1 hour(s))             2           0                     0
+    v       (keep 1 version(s) OR keep 30 minute(s))          1           0                     0
+cells older than an hour still served from family a (keep 1 hour): ['score @ now', 'score @ 10 min', 'score @ 20 min']
