@@ -47,8 +47,11 @@ watch)
 cleanup)
   say "cleanup at $(date -u +%Y-%m-%d\ %H:%M:%S) UTC: policy off, the table and any backups of it deleted"
   g bigtable instances tables update "$T" --instance "$BT_INSTANCE" --disable-automated-backup 2>&1 || true
-  for b in $(g bigtable backups list --instance "$BT_INSTANCE" --format="value(name,sourceTable)" | awk -v t="/tables/$T" '$2 ~ t"$" {print $1}'); do
-    g bigtable backups delete "$b" --quiet 2>&1
+  # the list prints backup names without their cluster, so look in each cluster in turn
+  for c in $(g bigtable clusters list --instances "$BT_INSTANCE" --format="value(name.basename())"); do
+    for b in $(g bigtable backups list --instance "$BT_INSTANCE" --cluster "$c" --format="value(name.basename(),sourceTable.basename())" | awk -v t="$T" '$2 == t {print $1}'); do
+      g bigtable backups delete "$b" --instance "$BT_INSTANCE" --cluster "$c" --quiet 2>&1
+    done
   done
   bt deletetable "$T"
   backups

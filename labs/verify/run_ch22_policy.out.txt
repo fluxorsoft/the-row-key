@@ -42,3 +42,15 @@ system event log entries for automated backups of vfy_backup_policy (last 1 hour
 == watch at 2026-12-17 22:25:40 UTC
 every backup on rowkey-lab (all clusters; an empty list prints nothing):
 system event log entries for automated backups of vfy_backup_policy (last 2 hours):
+
+== watch at 2026-12-18 21:16:15 UTC
+== watch at 2026-12-18 21:16:15 UTC
+every backup on rowkey-lab (all clusters; an empty list prints nothing):
+NAME                                         TABLE              BACKUP_TYPE  STATE  START_TIME                   EXPIRE_TIME
+auto.vfy_backup_policy.7d2b.20261217-225610  vfy_backup_policy  STANDARD     READY  2026-12-17T22:56:10.103106Z  2026-12-24T22:56:10Z
+system event log entries for automated backups of vfy_backup_policy (last 26 hours):
+TIMESTAMP                       METHOD_NAME            RESOURCE_NAME
+2026-12-17T22:57:47.211740960Z  CreateAutomatedBackup  auto.vfy_backup_policy.7d2b.20261217-225610
+
+[exited with code 0]
+== cleanup 2026-12-18: policy off, table deleted, backup auto.vfy_backup_policy.7d2b.20261217-225610 deleted; backups list now empty
