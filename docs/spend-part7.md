@@ -44,3 +44,13 @@ Verified gone (end of `labs/verify/run_ch31_warmup.out.txt`): no active Dataflow
 network, subnet, bucket, topic or subscription named `rowkey-ch31...`; service account absent with no binding on the
 project or the instance; app profiles `default` only; `card_profile` change stream off; `__change_stream_md_table`
 deleted.
+
+## Billing export (read 2026-12-18)
+
+The export is in GBP (rate 0.76265 to the dollar). Dataflow charges, all SKUs (vCPU, RAM, Streaming Engine, disk):
+
+- chapter 25 recorded run, 13:00 UTC hour: GBP 0.0098 (about USD 0.013)
+- chapter 31, both runs, 18:00 UTC hour: GBP 0.0631 (about USD 0.083)
+- chapter 31 warm-up job, 22:00 UTC hour: GBP 0.0527 (about USD 0.069)
+
+All well under the estimates; launcher VMs are billed as Compute Engine. All paid by the trial credit.
