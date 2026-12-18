@@ -28,7 +28,8 @@ if step == "billing":
              ROUND(SUM(cost), 4) AS gross,
              ROUND(SUM((SELECT IFNULL(SUM(c.amount), 0) FROM UNNEST(credits) AS c)), 4) AS credits,
              ROUND(SUM(usage.amount_in_pricing_units), 3) AS used, ANY_VALUE(usage.pricing_unit) AS unit,
-             FORMAT_TIMESTAMP('%Y-%m-%d %H:%M', MAX(export_time)) AS latest_export
+             FORMAT_TIMESTAMP('%Y-%m-%d %H:%M', MAX(export_time)) AS latest_export,
+             ANY_VALUE(currency) AS currency, ANY_VALUE(currency_conversion_rate) AS rate
       FROM `{PROJECT}.{dataset}.{table}`
       WHERE usage_start_time >= TIMESTAMP(@since) AND project.id = @project
         AND service.description IN ('Cloud Bigtable', 'Dataflow', 'Compute Engine', 'Cloud Key Management Service (KMS)',
@@ -43,7 +44,10 @@ if step == "billing":
         sys.exit(f"query refused: {r['error']['message']}")
     fields = [f["name"] for f in r["schema"]["fields"]]
     rows = [dict(zip(fields, (c["v"] for c in row["f"]))) for row in r.get("rows", [])]
-    print(f"the book's services in this project since {since} (USD, list price; credits are negative; billing data arrives hours late)")
+    # cost is in the billing account's currency; currency_conversion_rate converts from US dollars
+    cur = rows[0]["currency"] if rows else "?"
+    rate = float(rows[0]["rate"]) if rows else 1.0
+    print(f"the book's services in this project since {since} ({cur}, the billing account's currency; credits are negative; billing data arrives hours late)")
     total_g = total_c = 0.0
     latest = ""
     for row in rows:
@@ -52,6 +56,8 @@ if step == "billing":
         latest = max(latest, row["latest_export"] or "")
         print(f"  {row['service'][:22]:<22} {row['sku'][:52]:<52} {float(row['used']):>11,.3f} {row['unit'][:16]:<16} {g:>8.4f} {c:>9.4f}")
     print(f"  {'total':<75} {'':<29}{total_g:>8.4f} {total_c:>9.4f}  -> net {total_g + total_c:.4f}")
+    if cur != "USD":
+        print(f"  gross in US dollars: {total_g / rate:.4f} (conversion rate {rate:.5f} {cur} to the dollar)")
     print(f"  ({r.get('totalBytesProcessed', '?')} bytes scanned; newest export row {latest or 'none'} UTC)")
 
 elif step == "model":

@@ -1,11 +1,47 @@
 
 == 1. the bill so far: the book's services in this project since 2026-12-17, by SKU (gross, credits)
-the book's services in this project since 2026-12-17 (USD, list price; credits are negative; billing data arrives hours late)
-  Cloud Bigtable         Server Node in europe-west2 region                         0.665 hour               0.3958   -0.3958
-  Cloud Key Management S Active software symmetric key versions                     0.017 month              0.0008   -0.0008
-  Networking             Networking Service Directory Integrated Resource           0.038 month              0.0000    0.0000
-  total                                                                                                      0.3966   -0.3966  -> net 0.0000
-  (0 bytes scanned; newest export row 2026-12-17 16:24 UTC)
+the book's services in this project since 2026-12-17 (GBP, the billing account's currency; credits are negative; billing data arrives hours late)
+  Cloud Bigtable         Server Node in europe-west2 region                         3.079 hour               1.8317   -1.8317
+  Cloud Bigtable         Server Node                                                1.248 hour               0.6187   -0.6187
+  Cloud Bigtable         Internet Data Transfer Out                                 0.285 gibibyte           0.0261   -0.0261
+  Cloud Bigtable         Network traffic from North America to Europe for rep       0.051 gibibyte           0.0046   -0.0046
+  Cloud Bigtable         Network traffic within Europe for replication              0.003 gibibyte           0.0003   -0.0003
+  Cloud Bigtable         Data Boost usage in europe-west1 region                    0.083 hour               0.0001   -0.0001
+  Cloud Bigtable         Server Node for trial instances                           23.448 hour               0.0000    0.0000
+  Cloud Bigtable         SSD storage for trial instances                            0.040 gibibyte month     0.0000    0.0000
+  Cloud Bigtable         Internet Data Transfer Out for trial instances             2.460 gibibyte           0.0000    0.0000
+  Cloud Key Management S Active software symmetric key versions                     0.080 month              0.0036   -0.0036
+  Cloud Key Management S Cryptographic operations with a software symmetric k      27.000 count              0.0001   -0.0001
+  Cloud Logging          Log Storage cost                                           0.520 gibibyte           0.0000    0.0000
+  Cloud Monitoring       Time series billed count                                 902.000 count              0.0000    0.0000
+  Cloud Monitoring       Metric Volume                                              0.012 mebibyte           0.0000    0.0000
+  Cloud Storage          Regional Standard Class A Operations                   1,152.000 count              0.0039   -0.0039
+  Cloud Storage          Standard Storage Netherlands                               0.077 gibibyte month     0.0012   -0.0012
+  Cloud Storage          Standard Storage London                                    0.007 gibibyte month     0.0001   -0.0001
+  Cloud Storage          Regional Standard Class B Operations                     735.000 count              0.0000    0.0000
+  Compute Engine         E2 Instance Core running in London                         2.732 hour               0.0586   -0.0586
+  Compute Engine         Spot Preemptible E2 Instance Core running in London        3.770 hour               0.0369   -0.0369
+  Compute Engine         E2 Instance Ram running in London                         10.930 gibibyte hour      0.0314   -0.0314
+  Compute Engine         Spot Preemptible E2 Instance Ram running in London        15.081 gibibyte hour      0.0198   -0.0198
+  Compute Engine         Balanced PD Capacity in London                             0.046 gibibyte month     0.0042   -0.0042
+  Compute Engine         Storage PD Capacity in London                              0.013 gibibyte month     0.0005   -0.0005
+  Compute Engine         Network Data Transfer In from Google Services from L      10.382 gibibyte           0.0000    0.0000
+  Compute Engine         External IP Charge on a Standard VM                        0.683 hour               0.0000    0.0000
+  Compute Engine         Network Intra Zone Data Transfer Out                       3.086 gibibyte           0.0000    0.0000
+  Compute Engine         Licensing Fee for Container-Optimized OS from Google       5.748 hour               0.0000    0.0000
+  Compute Engine         Licensing Fee for Container-Optimized OS from Google      15.329 gibibyte hour      0.0000    0.0000
+  Compute Engine         Network Data Transfer In from Google Services from N      17.071 gibibyte           0.0000    0.0000
+  Compute Engine         Licensing Fee for Debian 12 Bookworm                       1.625 hour               0.0000    0.0000
+  Compute Engine         Network Data Transfer to Google Services from Nether       0.455 gibibyte           0.0000    0.0000
+  Compute Engine         Network Data Transfer to Google Services from London       2.124 gibibyte           0.0000    0.0000
+  Compute Engine         Network Intra Zone Data Transfer In                        0.956 gibibyte           0.0000    0.0000
+  Networking             Network Intelligence Center Network Analyzer Resourc      50.000 count              0.0419   -0.0419
+  Networking             Network Intelligence Center Topology and Google Clou      50.000 count              0.0419   -0.0419
+  Networking             Network Intelligence Center Internet to Google Cloud      50.000 count              0.0305   -0.0305
+  Networking             Networking Service Directory Integrated Resource           0.102 month              0.0000    0.0000
+  total                                                                                                      2.7561   -2.7561  -> net 0.0000
+  gross in US dollars: 3.6138 (conversion rate 0.76265 GBP to the dollar)
+  (19377514 bytes scanned; newest export row 2026-12-18 16:15 UTC)
 
 == 2. the card store's monthly bill from list prices, line by line, and the levers
 the card store, one region (London), list prices, a 730-hour month:
