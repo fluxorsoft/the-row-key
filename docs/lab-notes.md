@@ -593,6 +593,17 @@ On rowkey-lab (`run.out.txt`), and in the chapter 19 session for what needs a se
   caught up, 0 rows in London AND in Belgium. Restored from the Belgium copy of the backup (145 s for 5,413 rows),
   the card's 278 rows copied back in 0.2 s; read straight after: 278 in London, 11 in Belgium (replication of the
   repair was still under way). The drill took 146 s.
+- **A restore of real size** (`real_size.out.txt`, paid Enterprise Plus instance `rowkey-dr`, one node in London,
+  2026-12-18 23:00 to 2026-12-19 01:36 UTC): table `big`, 4,000,000 rows of 1 KB random values (table/bytes_used
+  4.29 GB), loaded from the laptop in 28 min (2.4 MB a second). Standard and hot backups each made in **5 s**, both
+  reporting **1.30 GB** (size_bytes still 1.30 GB two hours later), yet every restored table held all 4,000,000 rows
+  (SQL COUNT(*)) and 4.29 GB. Restores 61 and 92 minutes after the backups: **both restore operations took 5 s**.
+  Standard: state READY_OPTIMIZING, an optimize operation, READY **46 s** later; in that first minute client p50
+  45.2 ms, p99 125.3 ms, and the server's own ReadRows latency p50 20.2 ms, p99 90 ms; from the second minute
+  the same as the source (client p50 about 25 ms, server p50 about 2.4 ms). Hot: READY at once, **no optimize
+  operation**, first minute client p50 24.9 ms, server p50 2.0 ms. Over 30 minutes the hot table's server p50 was
+  1.8 ms against 2.2 to 2.5 ms for the standard one and the source (one run: do not read much into it). The
+  laptop's network (about 20 ms) dominates the client numbers; the server-side metric shows the difference.
 
 ## Chapter 31: Fernhollow, end to end
 
@@ -680,6 +691,20 @@ run ends with the listing that proves it (`labs/ch31/teardown.sh` does the same 
   (and protection) again, from the schema workflow of Part 4, before the table takes writes.
 - Not run on the free instance (one cluster, no replication): a lost cluster and failover (chapter 19's paid
   session), and a hotspot (chapters 5 and 20: the single node reached 100% CPU but the hot tablets list stayed empty). The chapter's bad day has three drills here, not five.
+
+## Chapter 26: Bigtable data for analytics
+
+- **SQL through Data Boost** (`labs/ch26/boost_sql.out.txt`, in the chapter 22 session on Enterprise Plus
+  `rowkey-dr`, 2026-12-19 00:19 to 00:30 UTC). The first, in-runner attempt failed on a bug in the script
+  (`create_app_profile` takes `ignore_warnings` only in the request); fixed and run by hand before the restores.
+  Data Boost consistency token for `big`: true 2,103 s after it was made (35 min from the token, not from the last
+  write). Python 2.52.0 `execute_query(app_profile_id='boost')`: `MethodNotImplemented: Client does not support
+  Data Boost yet` (eligibility reason `CLIENT_VERSION_OUTDATED`). Generated client with the feature header sent by
+  hand: accepted; a whole-table `COUNT(*), SUM(LENGTH(...))` and a plain `COUNT(*)` both stopped after 56 s with
+  `ResourceExhausted: Exceeded per-query memory limit.`; a key-range query (1/256 of the table) returned its rows
+  in 3.0 s. SPUs on `boost` 45 and 249 (00:21, 00:22) with cluster CPU flat at 0.7%; the same query on profile
+  `nodes` 77.1 s cold, then 39.4 s and 38.9 s, CPU up to 29.9%. Metric type: `server/data_boost/spu_usage`
+  (labels app_profile, method); for SQL the table label is `<unspecified>`, so a filter on the table finds nothing.
 
 ## Chapter 21: performance and load testing
 

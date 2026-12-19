@@ -25,3 +25,25 @@ GB-month; replication between regions in Europe about 0.12 a GB; Data Boost 0.84
 **Running total (estimate): USD 7.10 of list price**, under the USD 15 cap. Nothing paid is left running: the
 listing at the end of the ch21 session and again afterwards showed only `rowkey-lab`, no VM, network, router,
 bucket or service account of the labs, no active Dataflow job, and the key version in DESTROY_SCHEDULED.
+
+## Chapters 22 and 26: a restore of real size, and SQL through Data Boost (2026-12-18)
+
+Approved by the author on 2026-12-18 ("Run both"), cap USD 6 of list price for the two together, from the trial
+credit. One instance serves both tests: SQL through Data Boost needs the Enterprise Plus edition (Data Boost
+overview, read 2026-12-18), and the chapter 26 test fits in the hour that the chapter 22 backups must age, so one
+Enterprise Plus instance for about 3.5 hours costs less than an Enterprise instance for 3.5 hours plus a second,
+Enterprise Plus, instance. Nodes are charged "each hour for the maximum number of nodes that exist during that
+hour" (pricing page, read 2026-12-18), so the session starts at the top of a clock hour.
+Runner: `labs/ch22/real_size.sh` (outputs `labs/ch22/real_size.out.txt`, `labs/ch26/boost_sql.out.txt`).
+
+| Resource | Size | Created (UTC) | Deleted (UTC) | Estimate (USD) |
+|---|---|---|---|---|
+| instance `rowkey-dr`, cluster rowkey-dr-c1 europe-west2-b, Enterprise Plus; table `big`, restored tables `big_from_std` and `big_from_hot`, app profiles `boost` and `nodes` | 1 node SSD; 4,000,000 rows of 1 KB (table/bytes_used 4.29 GB), three copies at most | 2026-12-18 23:00 | 2026-12-19 01:36 | 3.06 (3 clock hours x 1.02: 23, 00 and 01) |
+| storage of the three tables | about 18 GB-hours in all | 2026-12-18 23:00 | 2026-12-19 01:36 | under 0.01 |
+| backups `big-std` (standard) and `big-hot` (hot) on rowkey-dr-c1 | 1.30 GB each as reported, kept about 2 hours | 2026-12-18 23:28 | 2026-12-19 01:36 (with the instance) | under 0.01 |
+| Data Boost SPUs (profile `boost`), host project pays | four queries; at most 249 SPUs for about two minutes, under 5 SPU-hours | 2026-12-19 00:20 | 2026-12-19 00:28 | under 0.01 |
+
+**Total for these two tests (estimate): USD 3.08 of list price**, under the USD 6 cap (the plan was 4.14: the
+session ended at 01:36, inside a third clock hour). Nothing paid is left: at 01:37 UTC the instance list showed only
+`rowkey-lab` (with its `default` app profile and no backups), and listing backups or app profiles on `rowkey-dr`
+returned NOT_FOUND. No VM, bucket, network or key was created for these tests.

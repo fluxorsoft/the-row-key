@@ -5,7 +5,7 @@ The labs for the book *The Row Key: Design, build and run Google Cloud Bigtable*
 
 Work in progress: the labs are added chapter by chapter.
 
-Chapters 18, 19 and 21 create paid resources for one session and delete them at the end, also if a step fails;
+Chapters 18, 19, 21 and 22 (`labs/ch22/real_size.sh`, which also runs the chapter 26 test) create paid resources for one session and delete them at the end, also if a step fails;
 `docs/spend-part5.md` lists what each cost from list prices.
 
 ## Before you start
@@ -50,9 +50,10 @@ From the repository root, for example: `bash labs/ch03/run.sh 2>&1 | tee my-ch03
 | 19 | `labs/ch19` | Two clusters in two regions (paid): replication lag, consistency tokens, a conflict, transactions refused on multi-cluster routing, batch isolation, Data Boost from Python, fail over by deleting a cluster |
 | 20 | `labs/ch20` | The metrics that matter read with Python; request stats; replication metrics; client-side metrics; a 1.5 GB table and the hot tablets tool; an alert policy |
 | 21 | `labs/ch21` | A repeatable load test from a small VM next to the instance (paid): 1 node, then 3, and the cold start after scaling |
-| 22 | `labs/ch22` | Standard and hot backups, restores timed, undelete, the automated backup policy, recovery drills; copies to another region and what replication does not protect against (`across.out.txt`) |
+| 22 | `labs/ch22` | Standard and hot backups, restores timed, undelete, the automated backup policy, recovery drills; copies to another region and what replication does not protect against (`across.out.txt`); a standard and a hot restore of a 4 GB table on a paid instance, timed until ready, with read latency for 30 minutes (`real_size.out.txt`) |
 | 23 | `labs/ch23` | Where permissions are set; the app team and the fraud team side by side; TLS; the audit trail; a customer-managed key (`cmek.out.txt`, run in the chapter 21 session) |
 | 24 | `labs/ch24` | The labs' real cost from the billing export; the card store's monthly bill from list prices and the levers |
+| 26 | `labs/ch26` | GoogleSQL through a Data Boost app profile from Python, on a paid Enterprise Plus instance (run inside `labs/ch22/real_size.sh`): what is refused, what runs, and the cluster's CPU against the SPUs used |
 | 29 | `labs/ch29` | The Cassandra proxy adapter in Docker; one CQL application run unchanged on Cassandra and on the proxy; what works, what is refused, what is accepted but behaves differently; how the proxy stores a CQL table; sizing from a Cassandra cluster |
 | 30 | `labs/ch30` | Cassandra to Bigtable: the model translated, dual write, a bulk copy, validation per card and field by field, a failed write found and repaired, cut over, roll back, the end of dual writes |
 | 31 | `labs/ch31` | One payment followed through everything; the risk alert from a change stream with the Dataflow template (paid, torn down); how a counter increment stalls it; three bad-day drills: deletion protection, undelete, restore from a backup |

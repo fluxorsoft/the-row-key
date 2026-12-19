@@ -1,0 +1,50 @@
+Chapter 26: GoogleSQL through a Data Boost app profile, from Python (run by hand inside the labs/ch22/real_size.sh session,
+after its first attempt failed on a bug in this script: create_app_profile takes ignore_warnings only in the request)
+instance rowkey-dr: Enterprise Plus, one node in europe-west2-b; table big, 4,000,000 rows loaded 23:00 to 23:28 UTC
+earlier in the session: check_consistency in Data Boost mode for big: consistent after 2103 s (asked at 23:33:56 UTC, true at 00:08:59)
+
+== 1. two app profiles: Data Boost, and a standard one for comparison
+  app profile boost: Data Boost (read only, HOST_PAYS)
+  app profile nodes: single cluster rowkey-dr-c1, single-row transactions not allowed, priority PRIORITY_HIGH
+instance rowkey-dr: edition ENTERPRISE_PLUS, type PRODUCTION, state READY
+  labels: book=the-row-key
+  cluster rowkey-dr-c1: zone europe-west2-b, SSD, 1 node(s), NODE_SCALING_FACTOR_UNSPECIFIED, state READY
+    autoscaling: off (manual node count)
+  app profile boost: Data Boost (read only, HOST_PAYS)
+  app profile default: single cluster rowkey-dr-c1, single-row transactions allowed, priority PRIORITY_HIGH
+  app profile nodes: single cluster rowkey-dr-c1, single-row transactions not allowed, priority PRIORITY_HIGH
+
+== 2. the same SQL scan through each profile
+  the query: SELECT COUNT(*) AS row_count, SUM(LENGTH(d['v'])) AS value_bytes FROM `big`
+  00:19:57  phase 1: through the Data Boost profile `boost`, again and again for 90 s
+  00:20:04  handwritten client execute_query(app_profile_id='boost'): REFUSED after 7.3 s: MethodNotImplemented: Client does not support Data Boost yet. Please update your client. For more information on Data Boost eligibility, see https://cloud.google.com/bigtable/docs/data-boost-eligibility.
+  00:21:01  generated client, features sent by hand, profile boost: REFUSED after 56.3 s: ResourceExhausted: Exceeded per-query memory limit.
+  00:21:01  quiet for 150 s, so the two phases fall in different minutes of the metrics
+  00:23:31  phase 2: the same query through the standard profile `nodes`, for 90 s
+  00:24:48  handwritten client execute_query(app_profile_id='nodes'): 4,000,000 rows, 4.00 GB of values, in 77.1 s
+  00:25:27  handwritten client execute_query(app_profile_id='nodes'): 4,000,000 rows, 4.00 GB of values, in 39.4 s
+  00:26:06  generated client, features sent by hand, profile nodes: 4,000,000 rows, 4.00 GB of values, in 38.9 s
+
+== 3. two more queries through boost, to see what the memory limit is about (run by hand at 00:27 and 00:28 UTC;
+   the same calls are now the step: python labs/ch26/boost_sql.py variants)
+  the query: SELECT COUNT(*) AS row_count, COUNT(*) AS again FROM `big`
+  00:27:39  generated client, features sent by hand, profile boost: REFUSED after 56.4 s: ResourceExhausted: Exceeded per-query memory limit.
+  the query: SELECT _key, LENGTH(d['v']) AS n FROM `big` WHERE _key < b'01'
+  00:28:01  generated client, profile boost: 18 responses, 421,902 bytes of rows in 3.0 s
+
+== 4. what Cloud Monitoring saw, 00:17 to 00:30 UTC (read at 01:38 UTC, after the session)
+  minute by minute (UTC): cluster CPU (cluster/cpu_load, max in the minute); SPUs in use on profile boost (server/data_boost/spu_usage, max); cluster CPU by app profile (cpu_load_by_app_profile_by_method_by_table)
+  00:17  CPU   0.7%   SPUs on boost      0   CPU by profile: <system> 0.6%
+  00:18  CPU   0.7%   SPUs on boost      0   CPU by profile: <system> 0.6%
+  00:19  CPU   0.7%   SPUs on boost      0   CPU by profile: <system> 0.6%
+  00:20  CPU   0.7%   SPUs on boost      0   CPU by profile: <system> 0.6%
+  00:21  CPU   0.7%   SPUs on boost     45   CPU by profile: <system> 0.6%
+  00:22  CPU   0.7%   SPUs on boost    249   CPU by profile: <system> 0.6%
+  00:23  CPU   0.8%   SPUs on boost      0   CPU by profile: <system> 0.6%
+  00:24  CPU   5.5%   SPUs on boost      0   CPU by profile: <system> 0.7%, nodes 2.7%
+  00:25  CPU  19.3%   SPUs on boost      0   CPU by profile: <system> 1.0%, nodes 17.7%
+  00:26  CPU  29.9%   SPUs on boost      0   CPU by profile: <system> 1.2%, nodes 27.5%
+  00:27  CPU  13.9%   SPUs on boost      0   CPU by profile: <system> 0.9%, nodes 14.0%
+  00:28  CPU   1.2%   SPUs on boost    176   CPU by profile: <system> 0.6%, nodes 1.8%
+  00:29  CPU   0.7%   SPUs on boost    142   CPU by profile: <system> 0.6%
+  00:30  CPU   0.9%   SPUs on boost      0   CPU by profile: <system> 0.7%
